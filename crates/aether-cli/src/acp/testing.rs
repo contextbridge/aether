@@ -27,8 +27,9 @@ use aether_project::AgentCatalog;
 use aether_sessions::SessionStore;
 use aether_sessions::{SessionControlEvent, SessionEvent, SessionMeta, UserEvent, last_agent_from_events};
 use agent_client_protocol::v2::schema::{
-    AbsolutePath, AvailableCommand, ContentBlock, InitializeResponse, PromptRequest, PromptResponse, ReplayFrom,
-    ReplayFromStart, ResumeSessionRequest, SessionId, SessionUpdate, StateUpdate, StopReason,
+    AbsolutePath, AvailableCommand, ContentBlock, InitializeResponse, McpServer, McpServerAcp, PromptRequest,
+    PromptResponse, ReplayFrom, ReplayFromStart, ResumeSessionRequest, SessionId, SessionUpdate, StateUpdate,
+    StopReason,
 };
 use agent_client_protocol::{Agent, Channel, Client, ConnectionTo};
 use foxfire_acp::aether::McpNotification;
@@ -125,6 +126,7 @@ pub struct TestSessionBuilder<'a> {
     provider: FakeLlmProvider,
     model: String,
     servers: Vec<ServerSpec>,
+    client_servers: Vec<McpServer>,
     max_auto_continues: Option<u32>,
     observer: Option<Box<dyn AgentObserver>>,
 }
@@ -145,6 +147,13 @@ impl TestSessionBuilder<'_> {
         self
     }
 
+    /// Back an ACP client declaration with an in-process server for this session's runtime.
+    pub fn client_mcp_server(mut self, binding: McpServerAcp, server: FakeMcpServer) -> Self {
+        self.servers.push(ServerSpec::in_process(&binding.name, server));
+        self.client_servers.push(McpServer::Acp(binding));
+        self
+    }
+
     /// Serve `task` and a `/plan` prompt, and let the agent end its turn
     /// without auto-continuing so the task outcome arrives as its own turn.
     pub fn background_task(mut self, task: &FakeBackgroundTask) -> Self {
@@ -161,7 +170,7 @@ impl TestSessionBuilder<'_> {
     }
 
     pub async fn insert(self) -> SessionId {
-        let Self { harness, id, provider, model, servers, max_auto_continues, observer } = self;
+        let Self { harness, id, provider, model, servers, client_servers, max_auto_continues, observer } = self;
         let (mcp, elicitations) = spawn_ready(mcp("/tmp").with_servers(servers)).await;
         let mut agent = AgentBuilder::new(Arc::new(provider)).mcp(mcp.clone());
         if let Some(max) = max_auto_continues {
@@ -182,7 +191,11 @@ impl TestSessionBuilder<'_> {
         let mut specs = SessionAgents::new(AgentCatalog::empty(PathBuf::from("/tmp")));
         specs.set_default(AgentSpec::bare(&default_model, None, Vec::new()));
         let config = SessionConfigState::with_selection(model, None, None);
-        harness.state.register_session(harness.session_init(id.clone(), specs, factory, config)).await;
+        let init = SessionActorInit {
+            mcp_servers: client_servers,
+            ..harness.session_init(id.clone(), specs, factory, config)
+        };
+        harness.state.register_session(init).await;
         id
     }
 }
@@ -504,6 +517,7 @@ impl AcpTestHarness {
             provider,
             model: "fake:fake".to_string(),
             servers: Vec::new(),
+            client_servers: Vec::new(),
             max_auto_continues: None,
             observer: None,
         }
