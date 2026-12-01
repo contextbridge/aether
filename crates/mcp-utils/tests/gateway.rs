@@ -6,7 +6,9 @@ use mcp_utils::client::{
 use mcp_utils::gateway::{ConnectedServer, GatewayError, McpGateway, ServerSpec};
 use mcp_utils::model::{ContentBlock, GetPromptResult, Tool, ToolAnnotations};
 use mcp_utils::server::{McpServer, UnixSocket};
-use mcp_utils::testing::{FakeMcpServer, FakeMcpState, FakeTool, FakeToolResponse, args, elicitation_host, wait_until};
+use mcp_utils::testing::{
+    FakeMcpServer, FakeMcpState, FakeTool, FakeToolResponse, Gate, args, elicitation_host, wait_until,
+};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::sync::Weak;
@@ -280,17 +282,26 @@ async fn a_server_that_disconnects_is_reported_as_failed() {
 }
 
 #[tokio::test]
-async fn reconnecting_discovers_the_server_again() {
+async fn reconnect_keeps_serving_the_old_catalog_until_the_replacement_is_ready() {
     let server = FakeMcpServer::math();
-    let state = server.state();
-    let gateway = ready(gateway(vec![ServerSpec::in_process("math", server)])).await;
-    let tools = gateway.servers()[0].tools().len();
-    state.add_tool(FakeTool::new("unannounced"));
+    let gateway = ready(gateway(vec![ServerSpec::in_process("math", server.clone())])).await;
+    server.state().add_tool(FakeTool::new("unannounced"));
+    let gate = Gate::new();
+    server.with_tool_list_gate(gate.clone());
 
     gateway.reconnect("math").await.unwrap();
-    gateway.ready().await;
+    gate.reached().await;
+    gateway.reconnect("math").await.unwrap();
+    assert_eq!(gateway.statuses()[0].status, McpServerStatus::Connecting);
+    let serving = gateway.server("math").unwrap();
+    assert_eq!(names(serving.tools()), ["add_numbers", "divide_numbers"]);
+    let result = serving.call_tool("add_numbers", args(json!({"a": 2, "b": 3})), ToolCallOptions::default());
+    assert_eq!(result.result().await.unwrap().structured_content, Some(json!({"sum": 5})));
 
-    assert_eq!(gateway.servers()[0].tools().len(), tools + 1);
+    gate.open();
+    gateway.ready().await;
+    assert_eq!(names(gateway.servers()[0].tools()), ["add_numbers", "divide_numbers", "unannounced"]);
+    assert_eq!(gateway.statuses()[0].status, McpServerStatus::Connected { tool_count: 3 });
     assert!(matches!(gateway.reconnect("missing").await, Err(GatewayError::ServerNotFound(_))));
 }
 

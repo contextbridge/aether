@@ -1,7 +1,8 @@
 use aether_cli::acp::testing::AcpTestHarness;
 use agent_client_protocol::mcp_server::McpServer;
 use agent_client_protocol::v2::schema::{
-    CancelSessionNotification, SessionId, SessionUpdate, StateUpdate, StopReason, ToolCallStatus,
+    CancelSessionNotification, McpServer as Declaration, McpServerAcp, ResumeSessionRequest, SessionId, SessionUpdate,
+    StateUpdate, StopReason, ToolCallStatus,
 };
 use agent_client_protocol::{Agent, V2, v2};
 use agent_client_protocol_rmcp::rmcp_3::McpServerExt;
@@ -54,12 +55,58 @@ async fn resume_rediscovers_and_subscribes_to_the_replacement_server() {
     .await;
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn resume_preserves_the_prompt_prefix_until_rediscovery_finishes() {
+    AcpTestHarness::run(|mut harness| async move {
+        let original = McpServerAcp::new("client", "original");
+        let server = probe_server(FakeToolResponse::text("done")).with_instructions("Use the probe");
+        let provider = probe_turns(3);
+        let contexts = provider.captured_contexts();
+        let id = harness.session("cache", provider).client_mcp_server(original.clone(), server.clone()).insert().await;
+        assert_eq!(next_connected_count(&mut harness).await, 1);
+        call_probe(&mut harness, &id).await;
+        let gate = Gate::new();
+        server.with_tool_list_gate(gate.clone());
+
+        let status = resume_with_binding(&mut harness, &id, original).await;
+        assert_eq!(status, McpServerStatus::Connected { tool_count: 1 });
+        call_probe(&mut harness, &id).await;
+
+        let replacement = McpServerAcp::new("client", "replacement");
+        assert_eq!(resume_with_binding(&mut harness, &id, replacement).await, McpServerStatus::Connecting);
+        gate.reached().await;
+        call_probe(&mut harness, &id).await;
+        assert_shared_prompt_cache_key(&contexts.lock().unwrap());
+
+        gate.open();
+        harness.shutdown().await;
+    })
+    .await;
+}
+
+fn assert_shared_prompt_cache_key(requests: &[llm::Context]) {
+    let key = requests.first().expect("expected provider requests").prompt_cache_key().expect("cacheable prefix");
+    for request in requests {
+        assert_eq!(request.prompt_cache_key(), Some(key), "resume changed the provider's prompt cache key");
+    }
+}
+
+async fn resume_with_binding(harness: &mut AcpTestHarness, id: &SessionId, binding: McpServerAcp) -> McpServerStatus {
+    let request = ResumeSessionRequest::new(id.clone(), "/tmp").mcp_servers(vec![Declaration::Acp(binding)]);
+    client(harness).send_request(request).block_task().await.expect("resume probe session");
+    harness.updates_until(id, is_idle).await;
+    next_client_status(harness).await
+}
+
+async fn next_client_status(harness: &mut AcpTestHarness) -> McpServerStatus {
+    harness.next_mcp_server_statuses().await.into_iter().find(|s| s.name == "client").expect("client MCP server").status
+}
+
 async fn next_connected_count(harness: &mut AcpTestHarness) -> usize {
     loop {
-        let statuses = harness.next_mcp_server_statuses().await;
-        match &statuses.iter().find(|s| s.name == "client").unwrap().status {
+        match next_client_status(harness).await {
             McpServerStatus::Connecting => {}
-            McpServerStatus::Connected { tool_count } => return *tool_count,
+            McpServerStatus::Connected { tool_count } => return tool_count,
             status => panic!("expected a connected client MCP server, got {status:?}"),
         }
     }
@@ -73,11 +120,7 @@ async fn call_probe(harness: &mut AcpTestHarness, id: &SessionId) {
 }
 
 async fn open(harness: &AcpTestHarness, server: FakeMcpServer, turns: usize) -> SessionId {
-    let turn = [
-        llm_response().tool_call("probe-call", "client__probe", &["{}"]).build(),
-        llm_response().text(&["done"]).build(),
-    ];
-    harness.script_llm(FakeLlmProvider::new(turn.iter().cycle().take(turns * turn.len()).cloned().collect()));
+    harness.script_llm(probe_turns(turns));
     client(harness)
         .build_session("/tmp")
         .with_mcp_server(host(server))
@@ -89,6 +132,14 @@ async fn open(harness: &AcpTestHarness, server: FakeMcpServer, turns: usize) -> 
         .session
         .session_id()
         .clone()
+}
+
+fn probe_turns(turns: usize) -> FakeLlmProvider {
+    let turn = [
+        llm_response().tool_call("probe-call", "client__probe", &["{}"]).build(),
+        llm_response().text(&["done"]).build(),
+    ];
+    FakeLlmProvider::new(turn.iter().cycle().take(turns * turn.len()).cloned().collect())
 }
 
 fn probe_server(response: FakeToolResponse) -> FakeMcpServer {

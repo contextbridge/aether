@@ -4,6 +4,7 @@ use aether_auth::OAuthError;
 use async_stream::stream;
 use foxfire_acp::mcp_status::{McpServerAuthCapability, McpServerStatus, McpServerStatusEntry};
 use futures::{Stream, StreamExt};
+use std::mem;
 use std::pin::pin;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -18,7 +19,7 @@ pub(super) struct Connection {
 
 #[derive(Debug, Clone)]
 pub(super) enum ConnectionState {
-    Connecting,
+    Connecting(Option<ConnectedServer>),
     Authenticating,
     NeedsOAuth { challenge: Option<String> },
     Failed { error: String, after_sign_in: bool },
@@ -32,7 +33,7 @@ impl Connection {
         stop: CancellationToken,
         tasks: &TaskTracker,
     ) -> Self {
-        let (state, receiver) = watch::channel(ConnectionState::Connecting);
+        let (state, receiver) = watch::channel(ConnectionState::Connecting(None));
         let (commands, requests) = mpsc::unbounded_channel();
         let supports_oauth = spec.transport.supports_oauth(options);
         let connection = Self { name: spec.name.clone(), supports_oauth, state: receiver, commands };
@@ -56,7 +57,7 @@ impl Connection {
     }
 
     pub(super) async fn settled(&self) {
-        let _ = self.subscribe().wait_for(|state| !matches!(state, ConnectionState::Connecting)).await;
+        let _ = self.subscribe().wait_for(|state| !matches!(state, ConnectionState::Connecting(_))).await;
     }
 
     pub(super) async fn sign_in(&self) -> Result<(), GatewayError> {
@@ -85,7 +86,7 @@ impl Connection {
 impl ConnectionState {
     fn connected(&self) -> Option<&ConnectedServer> {
         match self {
-            Self::Connected(server) => Some(server),
+            Self::Connected(server) | Self::Connecting(Some(server)) => Some(server),
             _ => None,
         }
     }
@@ -93,7 +94,7 @@ impl ConnectionState {
     fn allows_sign_in(&self, supports_oauth: bool) -> bool {
         supports_oauth
             && match self {
-                Self::Connecting => false,
+                Self::Connecting(_) => false,
                 Self::Failed { after_sign_in, .. } => *after_sign_in,
                 Self::Authenticating | Self::NeedsOAuth { .. } | Self::Connected(_) => true,
             }
@@ -101,7 +102,7 @@ impl ConnectionState {
 
     fn status(&self) -> McpServerStatus {
         match self {
-            Self::Connecting => McpServerStatus::Connecting,
+            Self::Connecting(_) => McpServerStatus::Connecting,
             Self::Authenticating => McpServerStatus::Authenticating,
             Self::NeedsOAuth { .. } => McpServerStatus::NeedsOAuth,
             Self::Failed { error, .. } => McpServerStatus::Failed { error: error.clone() },
@@ -134,11 +135,15 @@ struct ConnectionTask {
 impl ConnectionTask {
     async fn run(self, mut commands: mpsc::UnboundedReceiver<Command>, stop: CancellationToken) {
         let mut pending = None;
-        let mut connection = pin!(self.connection(Credentials::Existing));
+        let mut connection = Box::pin(self.connection(Credentials::Existing));
+        let mut serving_stream = None;
         loop {
             tokio::select! {
                 () = stop.cancelled() => break,
-                Some(update) = connection.next() => self.settle(update, &mut pending),
+                Some(update) = connection.next() => {
+                    self.settle(update, &mut pending);
+                    serving_stream = None;
+                }
                 Some(command) = commands.recv() => match command {
                     Command::SignIn(reply) => {
                         if let Some(credentials) = self.sign_in(reply, &mut pending) {
@@ -146,8 +151,14 @@ impl ConnectionTask {
                         }
                     }
                     Command::Reconnect(ack) => {
-                        self.state.send_replace(ConnectionState::Connecting);
-                        connection.set(self.connection(Credentials::Existing));
+                        let replacement = Box::pin(self.connection(Credentials::Existing));
+                        let previous = mem::replace(&mut connection, replacement);
+                        let serving = self.state.borrow().connected().cloned();
+                        if serving.is_some() {
+                            // Dropping this stream closes the serving client, even if its catalog is still held.
+                            serving_stream.get_or_insert(previous);
+                        }
+                        self.state.send_replace(ConnectionState::Connecting(serving));
                         let _ = ack.send(());
                     }
                 },
