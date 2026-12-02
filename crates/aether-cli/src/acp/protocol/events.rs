@@ -1,8 +1,8 @@
 use super::content::map_user_content_block;
 use crate::acp::session::actor::SessionIo;
 use aether_core::events::{
-    AgentEvent, CompactionOutcome, ContextEvent, MessageEvent, ModelEvent, SubAgentProgressPayload, ToolEvent,
-    TurnEvent, TurnOutcome, humanize_tool_name,
+    AgentEvent, CompactionId, CompactionOutcome, ContextEvent, MessageEvent, ModelEvent, SubAgentProgressPayload,
+    ToolEvent, TurnEvent, TurnOutcome, humanize_tool_name,
 };
 use agent_client_protocol::schema::MaybeUndefined;
 use agent_client_protocol::v2::schema::{
@@ -10,7 +10,7 @@ use agent_client_protocol::v2::schema::{
     RunningStateUpdate, SessionUpdate, StateUpdate, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolKind,
     UsageUpdate,
 };
-use foxfire_acp::aether::{AetherMeta, ContextClearedParams, SubAgentMeta};
+use foxfire_acp::aether::ContextClearedParams;
 use foxfire_acp::display_meta::{PlanMetaStatus, ToolResultMeta};
 use llm::{ToolCallError, ToolCallRequest, ToolCallResult};
 
@@ -125,24 +125,21 @@ pub(crate) fn map_agent_event_to_notification(msg: &AgentEvent, mode: Notificati
         }
 
         AgentEvent::Context(ContextEvent::CompactionStarted { compaction_id, .. }) => {
-            Some(SessionUpdate::CompactionUpdate(acp::CompactionUpdate::new(
-                compaction_id.as_str(),
-                acp::CompactionStatus::InProgress,
-            )))
+            Some(SessionUpdate::CompactionUpdate(compaction_update(compaction_id, acp::CompactionStatus::InProgress)))
         }
         AgentEvent::Context(ContextEvent::CompactionResult { compaction_id, summary, .. }) => {
             Some(SessionUpdate::CompactionUpdate(
-                acp::CompactionUpdate::new(compaction_id.as_str(), acp::CompactionStatus::Completed)
+                compaction_update(compaction_id, acp::CompactionStatus::Completed)
                     .summary(vec![ContentBlock::from(summary.clone())]),
             ))
         }
         AgentEvent::Context(ContextEvent::CompactionEnded { compaction_id, outcome }) => match outcome {
             CompactionOutcome::Completed => None,
             CompactionOutcome::Failed { error } => Some(SessionUpdate::CompactionUpdate(
-                acp::CompactionUpdate::new(compaction_id.as_str(), acp::CompactionStatus::Failed).error(error.clone()),
+                compaction_update(compaction_id, acp::CompactionStatus::Failed).error(error.clone()),
             )),
-            CompactionOutcome::Cancelled => Some(SessionUpdate::CompactionUpdate(acp::CompactionUpdate::new(
-                compaction_id.as_str(),
+            CompactionOutcome::Cancelled => Some(SessionUpdate::CompactionUpdate(compaction_update(
+                compaction_id,
                 acp::CompactionStatus::Cancelled,
             ))),
         },
@@ -266,6 +263,10 @@ fn map_tool_error_to_notification(error: &ToolCallError) -> SessionUpdate {
     )
 }
 
+fn compaction_update(compaction_id: &CompactionId, status: acp::CompactionStatus) -> acp::CompactionUpdate {
+    acp::CompactionUpdate::new(compaction_id.as_str()).status(status)
+}
+
 fn map_context_usage_to_notification(usage: &llm::ContextUsage, estimated_usd: llm::Usd) -> Option<SessionUpdate> {
     let context_limit = usage.context_limit?;
     let update = UsageUpdate::new(usage.input_tokens.into(), context_limit.into());
@@ -326,10 +327,14 @@ fn project_sub_agent_event(
         AgentEvent::Turn(TurnEvent::Started { content }) => {
             let cancellable = acp::SubagentSessionCapabilities::new().cancel(acp::SessionCancelCapabilities::new());
             let announcement = match mode {
-                NotificationMode::Live => sub_agent_announcement(request, payload).capabilities(cancellable),
-                NotificationMode::Replay => sub_agent_announcement(request, payload),
+                NotificationMode::Live => sub_agent_announcement(payload).capabilities(cancellable),
+                NotificationMode::Replay => sub_agent_announcement(payload),
             };
             report_sub_agent_state(announcement, StateUpdate::Running(RunningStateUpdate::new()), parent, &child);
+            parent.send_update(SessionUpdate::ToolCallContentChunk(acp::ToolCallContentChunk::new(
+                request.id.clone(),
+                acp::SessionReference::new(child.session_id().clone()),
+            )));
             child.send_update(SessionUpdate::SessionMessage(
                 acp::SessionMessage::new(SUB_AGENT_TASK_MESSAGE_ID)
                     .sender_session_id(parent.session_id().clone())
@@ -340,16 +345,14 @@ fn project_sub_agent_event(
         AgentEvent::Turn(TurnEvent::Ended { outcome }) => {
             project_agent_event(&payload.event, mode, &child);
             let idle = StateUpdate::Idle(IdleStateUpdate::new().stop_reason(stop_reason(outcome)));
-            report_sub_agent_state(sub_agent_announcement(request, payload), idle, parent, &child);
+            report_sub_agent_state(sub_agent_announcement(payload), idle, parent, &child);
         }
         event => project_agent_event(event, mode, &child),
     }
 }
 
-fn sub_agent_announcement(request: &ToolCallRequest, payload: &SubAgentProgressPayload) -> acp::SubagentUpdate {
-    acp::SubagentUpdate::new(payload.session_id.as_str())
-        .title(payload.agent_name.clone())
-        .meta(SubAgentMeta::new(request.id.clone()).to_meta())
+fn sub_agent_announcement(payload: &SubAgentProgressPayload) -> acp::SubagentUpdate {
+    acp::SubagentUpdate::new(payload.session_id.as_str()).title(payload.agent_name.clone())
 }
 
 fn report_sub_agent_state(
