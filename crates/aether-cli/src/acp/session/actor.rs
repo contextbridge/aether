@@ -1,10 +1,8 @@
 use crate::acp::protocol::{elicitation, notify};
 use crate::acp::session::git_diff::GitDiffService;
-use aether_auth::OAuthCredentialStorage;
-use aether_core::core::AgentDeps;
 use aether_core::events::{AgentCommand, AgentEvent, Command, TurnEvent, TurnOutcome};
 use aether_core::mcp::McpCatalog;
-use aether_sessions::model::{SessionControlEvent, SessionEvent, UserEvent, last_session_usage};
+use aether_sessions::model::{SessionControlEvent, SessionEvent, SessionMeta, UserEvent, last_session_usage};
 use aether_sessions::transcript::conversation_messages_from_events;
 use agent_client_protocol::v2::schema::{
     self as acp, IdleStateUpdate, PromptResponse, RunningStateUpdate, SessionId, SessionUpdate,
@@ -16,13 +14,11 @@ use clankerdiff_protocol::shared::{DocumentUpdate, Event};
 use foxfire_acp::aether::{GitDiffEventPayload, McpNotification};
 use foxfire_acp::mcp_status::{McpServerStatus, McpServerStatusEntry};
 use futures::{FutureExt, StreamExt, future::BoxFuture};
-use llm::catalog::LlmModel;
 use llm::{ChatMessage, ContentBlock, MessageId, ProviderConnectionOverrides};
 use mcp_utils::client::{Elicitation, ElicitationRequest};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::Arc;
 use tokio::process::Command as ProcessCommand;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
@@ -31,14 +27,12 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
 use super::agent_key::AgentKey;
-use super::agents::SessionAgents;
-use super::config::{SessionConfigState, Switch};
+use super::config::SessionConfigState;
 use super::config_setting::ConfigSetting;
 use super::error::SessionError;
-use super::hooks::SessionHooks;
-use super::model::Modes;
+use super::factory::ResolvedSession;
 use super::prompts::{PromptQueue, PromptReplies, submission_message_id};
-use super::runtime::{AgentRuntime, RuntimeFactory};
+use super::runtime::AgentRuntime;
 use crate::acp::protocol::commands::available_commands;
 use crate::acp::protocol::content::map_acp_to_content_blocks;
 use crate::acp::protocol::events::{EventProjection, NotificationMode, stop_reason};
@@ -48,7 +42,6 @@ use crate::acp::protocol::replay::replay_to_client;
 use crate::acp::state::validate_prompt_support;
 use crate::output::print_message;
 use crate::slash_commands::{expand_slash_command_in_content, prompt_commands};
-use aether_sessions::SessionStore;
 
 /// Capacity of the per-session command channel feeding the actor loop.
 const SESSION_COMMAND_CHANNEL_CAPACITY: usize = 50;
@@ -60,10 +53,14 @@ pub(crate) enum SessionCommand {
     Prompt(acp::PromptRequest, PromptReplies),
     Cancel,
     Attach {
-        connection: ConnectionTo<Client>,
+        link: ClientLink,
         replay: bool,
         cwd: PathBuf,
-        mcp_servers: Vec<acp::McpServer>,
+        settings: Vec<ConfigSetting>,
+        reply: oneshot::Sender<Result<Vec<acp::SessionConfigOption>, Error>>,
+    },
+    ConfigOptions {
+        cwd: PathBuf,
         reply: oneshot::Sender<Result<Vec<acp::SessionConfigOption>, Error>>,
     },
     Detach {
@@ -90,7 +87,7 @@ impl SessionCommand {
             Self::SetConfig { responder, .. } => {
                 let _ = responder.respond_with_error(error);
             }
-            Self::Attach { reply, .. } => {
+            Self::Attach { reply, .. } | Self::ConfigOptions { reply, .. } => {
                 let _ = reply.send(Err(error));
             }
             Self::Detach { reply } => {
@@ -139,12 +136,8 @@ pub(crate) struct SessionIo {
 }
 
 impl SessionIo {
-    pub(crate) fn new(
-        connection: Option<ConnectionTo<Client>>,
-        mcp_servers: &[acp::McpServer],
-        session_id: SessionId,
-    ) -> (Self, watch::Sender<Option<ClientLink>>) {
-        let (slot, client) = watch::channel(connection.map(|cx| ClientLink::new(cx, mcp_servers)));
+    pub(crate) fn new(link: Option<ClientLink>, session_id: SessionId) -> (Self, watch::Sender<Option<ClientLink>>) {
+        let (slot, client) = watch::channel(link);
         (Self { client, session_id }, slot)
     }
 
@@ -171,101 +164,87 @@ impl SessionIo {
     }
 }
 
-pub(crate) struct SessionActorInit {
-    pub session_id: SessionId,
-    pub cwd: PathBuf,
-    pub mcp_servers: Vec<acp::McpServer>,
-    pub connection: Option<ConnectionTo<Client>>,
-    pub repository: Arc<SessionStore>,
-    pub oauth_credential_store: Arc<dyn OAuthCredentialStorage>,
-    pub agent_deps: AgentDeps,
-    pub active_agent: AgentKey,
-    pub specs: SessionAgents,
-    pub runtime_factory: Arc<dyn RuntimeFactory>,
-    pub transcript: Vec<SessionEvent>,
-    pub replay: bool,
-    pub modes: Modes,
-    pub available: Arc<[LlmModel]>,
-    pub config: SessionConfigState,
-    pub hooks: SessionHooks,
-}
-
 /// The mutable per-session state. The actor loop is the only owner; all mutation
 /// is serialized through the command channel.
 pub(crate) struct SessionActor {
+    session: ResolvedSession,
+    active_agent: AgentKey,
     io: SessionIo,
     client: watch::Sender<Option<ClientLink>>,
     git_diff: GitDiffService,
-    cwd: PathBuf,
     mcp_servers: Vec<acp::McpServer>,
-    repository: Arc<SessionStore>,
-    oauth_credential_store: Arc<dyn OAuthCredentialStorage>,
-    agent_deps: AgentDeps,
     cancel: CancellationToken,
-    active_agent: AgentKey,
-    specs: SessionAgents,
     runtimes: HashMap<AgentKey, AgentRuntime>,
-    runtime_factory: Arc<dyn RuntimeFactory>,
     elicitation_tx: mpsc::Sender<Elicitation>,
     elicitation_rx: mpsc::Receiver<Elicitation>,
-    transcript: Vec<SessionEvent>,
-    config: SessionConfigState,
-    modes: Modes,
-    available: Arc<[LlmModel]>,
     prompts: PromptQueue,
     projection: EventProjection,
     command_refresh: Option<BoxFuture<'static, Vec<acp::AvailableCommand>>>,
     advertised_servers: Option<Vec<String>>,
     idle_commands: JoinSet<()>,
-    hooks: SessionHooks,
     idle_deadline: Option<Instant>,
 }
 
 impl SessionActor {
-    pub(crate) async fn spawn(init: SessionActorInit) -> Result<SessionHandle, SessionError> {
+    pub(crate) async fn spawn(
+        mut session: ResolvedSession,
+        client: Option<ClientLink>,
+        replay: bool,
+        settings: &[ConfigSetting],
+    ) -> Result<(SessionHandle, Vec<acp::SessionConfigOption>), SessionError> {
+        let from = session.config.selected_mode.clone();
+        session.config.apply_initial(&session.modes, &session.available, settings);
+        let mcp_servers = client.as_ref().map_or_default(|link| link.servers.clone());
         let cancel = CancellationToken::new();
-        let (io, client) = SessionIo::new(init.connection, &init.mcp_servers, init.session_id.clone());
-        let git_diff = GitDiffService::new(init.cwd.clone(), io.clone());
+        let (io, client) = SessionIo::new(client, session.session_id.clone());
+        let git_diff = GitDiffService::new(session.cwd.clone(), io.clone());
         let (elicitation_tx, elicitation_rx) = mpsc::channel(ELICITATION_CHANNEL_CAPACITY);
+        let active_agent = session.config.agent_key();
         let mut actor = SessionActor {
+            session,
+            active_agent,
             io,
             client,
             git_diff,
-            cwd: init.cwd,
-            mcp_servers: init.mcp_servers,
-            repository: init.repository,
-            oauth_credential_store: init.oauth_credential_store,
-            agent_deps: init.agent_deps,
+            mcp_servers,
             cancel: cancel.clone(),
-            active_agent: init.active_agent,
-            specs: init.specs,
             runtimes: HashMap::new(),
-            runtime_factory: init.runtime_factory,
             elicitation_tx,
             elicitation_rx,
-            transcript: init.transcript,
-            config: init.config,
-            modes: init.modes,
-            available: init.available,
             prompts: PromptQueue::default(),
             projection: EventProjection::default(),
             command_refresh: None,
             advertised_servers: None,
             idle_commands: JoinSet::new(),
-            hooks: init.hooks,
             idle_deadline: None,
         };
         actor.reset_idle_deadline();
         let active = actor.active_agent.clone();
-        let messages = conversation_messages_from_events(&actor.transcript);
+        let messages = conversation_messages_from_events(&actor.session.transcript);
         actor.ensure_running_with(&active, messages).await?;
-        if init.replay {
-            replay_to_client(&actor.transcript, &actor.io);
+        let to = active.agent_name();
+        if !actor.session.saved {
+            let meta = SessionMeta {
+                session_id: actor.session.session_id.to_string(),
+                cwd: actor.session.cwd.clone(),
+                model: actor.session.config.model.clone(),
+                selected_mode: to,
+                created_at: llm::types::IsoString::now().0,
+            };
+            if let Err(error) = actor.session.repository.append_meta(&meta.session_id, &meta) {
+                error!(%error, "Failed to write session meta");
+            }
+        } else if from != to {
+            actor.persist_event(SessionEvent::Control(SessionControlEvent::AgentSwitched { from, to }));
         }
+        if replay {
+            replay_to_client(&actor.session.transcript, &actor.io);
+        }
+        let options = actor.session.config_options();
         let (cmd_tx, cmd_rx) = mpsc::channel(SESSION_COMMAND_CHANNEL_CAPACITY);
         let join = tokio::spawn(actor.run(cmd_rx));
 
-        Ok(SessionHandle { cmd_tx, cancel, join })
+        Ok((SessionHandle { cmd_tx, cancel, join }, options))
     }
 
     async fn run(mut self, mut cmd_rx: mpsc::Receiver<SessionCommand>) {
@@ -344,29 +323,42 @@ impl SessionActor {
     }
 
     fn active_provider_connections(&self) -> ProviderConnectionOverrides {
-        self.specs.get(&self.active_agent).map_or_default(|spec| spec.provider_connections.clone())
+        self.session.specs.get(&self.active_agent).map_or_default(|spec| spec.provider_connections.clone())
     }
 
-    async fn select_agent(&mut self, agent_name: &str) -> Result<Option<SessionEvent>, SessionError> {
-        let target = AgentKey::Named(agent_name.to_owned());
-        if target == self.active_agent {
-            self.sync_active_conversation().await?;
-            return Ok(None);
+    /// Brings the running agent in line with the selected config. Only safe while no prompt is in flight.
+    async fn reconcile(&mut self) -> Result<(), SessionError> {
+        let SessionConfigState { model, reasoning_effort, .. } = self.session.config.clone();
+        let target = self.session.config.agent_key();
+        if target != self.active_agent {
+            let messages = conversation_messages_from_events(&self.session.transcript);
+            self.ensure_running_with(&target, messages).await?;
+            let from = self.active_agent.agent_name();
+            let to = target.agent_name();
+            self.active_agent = target;
+            self.persist_event(SessionEvent::Control(SessionControlEvent::AgentSwitched { from, to }));
+            self.publish_active_mcps();
         }
-
-        let messages = conversation_messages_from_events(&self.transcript);
-        self.ensure_running_with(&target, messages).await?;
-
-        let from = self.active_agent.agent_name();
-        let to = target.agent_name();
-        self.active_agent = target;
-
-        Ok(Some(SessionEvent::Control(SessionControlEvent::AgentSwitched { from, to })))
+        if self.active_runtime().model != model {
+            let (provider, _) =
+                self.session.agent_deps.model_providers().parse(&model, &self.active_provider_connections()).await?;
+            let runtime = self.runtimes.get_mut(&self.active_agent).expect("active runtime");
+            runtime.send_agent_command(Command::agent(AgentCommand::SwitchModel(provider))).await?;
+            runtime.model = model;
+        }
+        self.send_active_command(Command::agent(AgentCommand::SetReasoningEffort(reasoning_effort))).await
     }
 
-    async fn sync_active_conversation(&mut self) -> Result<(), SessionError> {
-        let messages = conversation_messages_from_events(&self.transcript);
-        self.active_runtime().replace_conversation(messages).await
+    /// Selects `config`, switching the running agent right away unless a prompt is in flight; `settle` catches up then.
+    async fn select(&mut self, config: SessionConfigState) -> Result<(), Error> {
+        let previous = std::mem::replace(&mut self.session.config, config);
+        if self.prompts.is_idle()
+            && let Err(error) = self.reconcile().await
+        {
+            self.session.config = previous;
+            return Err(Error::internal_error().data(error.to_string()));
+        }
+        Ok(())
     }
 
     async fn send_active_command(&mut self, command: Command) -> Result<(), SessionError> {
@@ -378,17 +370,28 @@ impl SessionActor {
             return runtime.replace_conversation(messages).await;
         }
 
-        let spec = self.specs.get(target).ok_or_else(|| SessionError::AgentNotFound(target.display_name()))?;
-        let usage_seed = last_session_usage(&self.transcript).cloned();
+        let mut spec = self
+            .session
+            .specs
+            .get(target)
+            .cloned()
+            .ok_or_else(|| SessionError::AgentNotFound(target.display_name()))?;
+        spec.model.clone_from(&self.session.config.model);
+        spec.reasoning_effort = self.session.config.reasoning_effort;
+        let usage_seed = last_session_usage(&self.session.transcript).cloned();
         let client_servers = map_acp_mcp_servers(
             self.mcp_servers.clone(),
-            &self.cwd,
+            &self.session.cwd,
             &self.client.subscribe(),
             self.io.session_id(),
         );
-
-        let spawned =
-            self.runtime_factory.spawn(spec, messages, usage_seed, client_servers, self.elicitation_tx.clone());
+        let spawned = self.session.runtime_factory.spawn(
+            &spec,
+            messages,
+            usage_seed,
+            client_servers,
+            self.elicitation_tx.clone(),
+        );
         let runtime = tokio::select! {
             biased;
             () = self.cancel.cancelled() => return Err(SessionError::Cancelled),
@@ -400,15 +403,15 @@ impl SessionActor {
 
     fn reset_idle_deadline(&mut self) {
         self.idle_deadline = if self.client.borrow().is_none() && self.prompts.is_idle() {
-            self.hooks.idle.as_ref().and_then(|idle| Instant::now().checked_add(idle.after))
+            self.session.hooks.idle.as_ref().and_then(|idle| Instant::now().checked_add(idle.after))
         } else {
             None
         };
     }
 
     fn spawn_idle_command(&mut self) {
-        let Some(idle) = &self.hooks.idle else { return };
-        self.idle_commands.spawn(run_idle_command(self.cwd.clone(), idle.command.clone()));
+        let Some(idle) = &self.session.hooks.idle else { return };
+        self.idle_commands.spawn(run_idle_command(self.session.cwd.clone(), idle.command.clone()));
     }
 }
 
@@ -416,18 +419,26 @@ impl SessionActor {
     async fn on_session_command(&mut self, cmd: SessionCommand) {
         match cmd {
             SessionCommand::Prompt(request, replies) => self.start_prompt(request, replies).await,
-            SessionCommand::Attach { connection, cwd, mcp_servers, replay, reply } => {
-                if self.cwd != cwd || !same_servers(&self.mcp_servers, &mcp_servers) {
+            SessionCommand::Attach { link, cwd, settings, replay, reply } => {
+                if self.session.cwd != cwd || !same_servers(&self.mcp_servers, &link.servers) {
                     let _ = reply
                         .send(Err(Error::invalid_params().data("live session cwd and MCP servers cannot be changed")));
                     return;
                 }
-                let previous = self.client.send_replace(Some(ClientLink::new(connection, &mcp_servers)));
-                self.mcp_servers = mcp_servers;
+                let mut config = self.session.config.clone();
+                config.apply_initial(&self.session.modes, &self.session.available, &settings);
+                let servers = link.servers.clone();
+                let previous = self.client.send_replace(Some(link));
+                if let Err(error) = self.select(config).await {
+                    self.client.send_replace(previous);
+                    let _ = reply.send(Err(error));
+                    return;
+                }
+                self.mcp_servers = servers;
                 self.reconnect_client_servers(previous.as_ref()).await;
                 self.reset_idle_deadline();
                 if replay {
-                    replay_to_client(&self.transcript, &self.io);
+                    replay_to_client(&self.session.transcript, &self.io);
                 }
                 let state = if self.prompts.running {
                     StateUpdate::Running(RunningStateUpdate::new())
@@ -436,7 +447,15 @@ impl SessionActor {
                 };
                 self.io.send_update(acp::SessionUpdate::StateUpdate(state));
                 self.publish_active_mcps();
-                let _ = reply.send(Ok(self.config_options()));
+                let _ = reply.send(Ok(self.session.config_options()));
+            }
+            SessionCommand::ConfigOptions { cwd, reply } => {
+                let options = if self.session.cwd == cwd {
+                    Ok(self.session.config_options())
+                } else {
+                    Err(Error::invalid_params().data("live session cwd cannot be changed"))
+                };
+                let _ = reply.send(options);
             }
             SessionCommand::Detach { reply } => {
                 self.client.send_replace(None);
@@ -448,7 +467,7 @@ impl SessionActor {
                 let _ = responder.respond_with_result(self.set_config(&setting).await);
             }
             SessionCommand::RefreshConfigOptions => {
-                let options = self.config_options();
+                let options = self.session.config_options();
                 self.io.send_update(acp::SessionUpdate::ConfigOptionUpdate(acp::ConfigOptionUpdate::new(options)));
             }
             SessionCommand::AuthenticateMcp { server_name } => {
@@ -483,12 +502,8 @@ impl SessionActor {
         let display_content = map_acp_to_content_blocks(foxfire_acp::content::display_content_blocks(&prompt));
         let content = map_acp_to_content_blocks(prompt);
         let idle = self.prompts.is_idle();
-        let model = if idle {
-            self.config.effective_model(&self.modes)
-        } else {
-            self.config.active_model.clone()
-        };
-        if let Err(error) = validate_prompt_support(&model, &content) {
+        let model = if idle { &self.session.config.model } else { &self.active_runtime().model };
+        if let Err(error) = validate_prompt_support(model, &content) {
             responder.finish(Err(error));
             return;
         }
@@ -570,7 +585,7 @@ impl SessionActor {
     }
 
     fn inserted(&self, message_id: &MessageId) -> bool {
-        self.transcript.iter().any(
+        self.session.transcript.iter().any(
             |event| matches!(event, SessionEvent::User(UserEvent::Message { message_id: id, .. }) if id == message_id),
         )
     }
@@ -584,54 +599,26 @@ impl SessionActor {
 
     async fn settle(&mut self) {
         self.reset_idle_deadline();
-        if !self.cancel.is_cancelled() && self.prompts.is_idle() {
-            let _ = self.apply_deferred_agent_switch().await;
+        if !self.cancel.is_cancelled()
+            && self.prompts.is_idle()
+            && let Err(error) = self.reconcile().await
+        {
+            error!(%error, "Failed to activate selected mode");
         }
     }
 
     async fn prepare_prompt_runtime(&mut self, idle: bool) -> Result<McpCatalog, SessionError> {
         if idle {
-            let switch = self.config.begin_prompt(&self.modes);
-            self.apply_switch(switch).await?;
-            self.send_active_command(Command::agent(AgentCommand::SetReasoningEffort(self.config.reasoning_effort)))
-                .await?;
+            self.reconcile().await?;
         }
         Ok(self.active_runtime().mcp().clone())
     }
 
-    async fn apply_deferred_agent_switch(&mut self) -> Result<(), SessionError> {
-        let switch = self.config.take_agent_switch(&self.modes);
-        self.apply_switch(switch).await.inspect_err(|error| error!("Failed to activate selected mode: {error}"))
-    }
-
     async fn set_config(&mut self, setting: &ConfigSetting) -> Result<SetSessionConfigOptionResponse, Error> {
-        self.config.apply_config_change(&self.modes, &self.available, setting)?;
-        if self.prompts.is_idle() {
-            self.apply_deferred_agent_switch().await.map_err(|_| Error::internal_error())?;
-        }
-        Ok(SetSessionConfigOptionResponse::new(self.config_options()))
-    }
-
-    fn config_options(&self) -> Vec<acp::SessionConfigOption> {
-        self.config.config_options(&self.modes, &self.available, self.oauth_credential_store.as_ref())
-    }
-
-    async fn apply_switch(&mut self, switch: Switch) -> Result<(), SessionError> {
-        match switch {
-            Switch::Agent(agent_name) => {
-                if let Some(event) = self.select_agent(&agent_name).await? {
-                    self.persist_event(event);
-                }
-                self.publish_active_mcps();
-                Ok(())
-            }
-            Switch::Model(model) => {
-                let (provider, _) =
-                    self.agent_deps.model_providers().parse(&model, &self.active_provider_connections()).await?;
-                self.send_active_command(Command::agent(AgentCommand::SwitchModel(provider))).await
-            }
-            Switch::None => Ok(()),
-        }
+        let mut config = self.session.config.clone();
+        config.apply_config_change(&self.session.modes, &self.session.available, setting)?;
+        self.select(config).await?;
+        Ok(SetSessionConfigOptionResponse::new(self.session.config_options()))
     }
 
     async fn reconnect_client_servers(&mut self, previous: Option<&ClientLink>) {
@@ -661,7 +648,7 @@ impl SessionActor {
 
     fn record_agent_event(&mut self, message: &AgentEvent) {
         self.persist_event(SessionEvent::Agent(message.clone()));
-        if let Some(format) = self.hooks.echo
+        if let Some(format) = self.session.hooks.echo
             && let Err(error) = print_message(format, message)
         {
             error!(%error, "Failed to serialize server event");
@@ -674,11 +661,11 @@ impl SessionActor {
             return;
         }
 
-        if let Err(e) = self.repository.append_event(&self.io.session_id.0, &event) {
+        if let Err(e) = self.session.repository.append_event(&self.io.session_id.0, &event) {
             warn!("Failed to append session log entry: {e}");
         }
 
-        self.transcript.push(event);
+        self.session.transcript.push(event);
     }
 }
 
@@ -742,170 +729,5 @@ fn spawn_elicitation_request(
     });
     if let Err(e) = spawned {
         error!("Failed to spawn elicitation request handler: {e:?}");
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::acp::session::config::Pending;
-    use crate::acp::session::model::ValidatedMode;
-    use llm::ReasoningEffort as RE;
-
-    const SONNET: &str = "anthropic:claude-sonnet-4-5";
-    const DEEPSEEK: &str = "deepseek:deepseek-v4-flash";
-
-    fn available_models() -> Vec<LlmModel> {
-        [SONNET, "anthropic:claude-opus-4-6", DEEPSEEK].into_iter().map(|s| s.parse().expect("valid model")).collect()
-    }
-
-    fn validated_modes() -> Modes {
-        let m = |name: &str, model: &str, effort| ValidatedMode {
-            name: name.into(),
-            model: model.into(),
-            reasoning_effort: effort,
-        };
-        Modes::new(vec![m("Planner", SONNET, Some(RE::High)), m("Coder", DEEPSEEK, None)])
-    }
-
-    fn apply(
-        active: &str,
-        effort: Option<RE>,
-        mode: Option<&str>,
-        setting: &ConfigSetting,
-    ) -> (Result<(), Error>, SessionConfigState) {
-        let mut state = SessionConfigState::with_selection(active.into(), mode.map(Into::into), effort);
-        let result = state.apply_config_change(&validated_modes(), &available_models(), setting);
-        (result, state)
-    }
-
-    #[test]
-    fn unsupported_reasoning_effort_is_rejected() {
-        let (result, state) = apply(SONNET, Some(RE::High), None, &ConfigSetting::ReasoningEffort(Some(RE::Max)));
-
-        assert!(result.is_err());
-        assert_eq!(state.reasoning_effort, Some(RE::High));
-    }
-
-    #[test]
-    fn model_change_preserves_reasoning_effort_for_reasoning_model() {
-        let (result, state) = apply(SONNET, Some(RE::High), None, &ConfigSetting::Model(DEEPSEEK.into()));
-
-        assert!(result.is_ok());
-        assert_eq!(state.reasoning_effort, Some(RE::High));
-    }
-
-    #[test]
-    fn model_change_clamps_reasoning_effort_to_nearest_supported_level() {
-        let (result, state) =
-            apply("anthropic:claude-opus-4-6", Some(RE::Max), None, &ConfigSetting::Model(SONNET.into()));
-
-        assert!(result.is_ok());
-        assert_eq!(state.reasoning_effort, Some(RE::High));
-    }
-
-    #[test]
-    fn new_state_has_no_pending_model_or_mode() {
-        let s = SessionConfigState::with_selection(DEEPSEEK.into(), None, None);
-        assert!(s.pending.is_none());
-        assert!(s.reasoning_effort.is_none());
-        assert!(s.selected_mode.is_none());
-    }
-
-    #[test]
-    fn mode_selection_sets_pending_agent_and_reasoning() {
-        let (res, s) = apply(DEEPSEEK, None, None, &ConfigSetting::Mode("Planner".into()));
-        assert!(res.is_ok());
-        assert_eq!(s.pending, Some(Pending::Mode("Planner".into())));
-        assert_eq!(s.reasoning_effort, Some(RE::High));
-        assert_eq!(s.selected_mode.as_deref(), Some("Planner"));
-    }
-
-    #[test]
-    fn selecting_current_mode_does_not_set_pending_agent() {
-        let (res, s) = apply(SONNET, Some(RE::High), Some("Planner"), &ConfigSetting::Mode("Planner".into()));
-        assert!(res.is_ok());
-        assert!(s.pending.is_none());
-        assert_eq!(s.selected_mode.as_deref(), Some("Planner"));
-    }
-
-    #[test]
-    fn begin_prompt_commits_pending_mode_as_agent_switch() {
-        let mut s = SessionConfigState::with_selection(DEEPSEEK.into(), None, None);
-        s.apply_config_change(&validated_modes(), &available_models(), &ConfigSetting::Mode("Planner".into()))
-            .expect("mode switch should apply");
-
-        let switch = s.begin_prompt(&validated_modes());
-
-        assert!(matches!(switch, Switch::Agent(ref name) if name == "Planner"));
-        assert_eq!(s.active_model, SONNET);
-        assert!(s.pending.is_none());
-    }
-
-    #[test]
-    fn take_agent_switch_commits_pending_mode() {
-        let mut s = SessionConfigState::with_selection(SONNET.into(), None, None);
-        s.apply_config_change(&validated_modes(), &available_models(), &ConfigSetting::Mode("Coder".into()))
-            .expect("mode switch should apply");
-
-        let switch = s.take_agent_switch(&validated_modes());
-
-        assert!(matches!(switch, Switch::Agent(ref name) if name == "Coder"));
-        assert_eq!(s.selected_mode.as_deref(), Some("Coder"));
-        assert!(s.pending.is_none());
-        assert_eq!(s.active_model, DEEPSEEK);
-    }
-
-    #[test]
-    fn begin_prompt_returns_model_switch_for_explicit_model_override() {
-        let mut s = SessionConfigState::with_selection(SONNET.into(), None, None);
-        s.selected_mode = Some("Planner".into());
-        s.reasoning_effort = Some(RE::Medium);
-        s.apply_config_change(&validated_modes(), &available_models(), &ConfigSetting::Model(DEEPSEEK.into()))
-            .expect("model switch should apply");
-
-        let switch = s.begin_prompt(&validated_modes());
-
-        assert!(matches!(switch, Switch::Model(ref model) if model == DEEPSEEK));
-        assert_eq!(s.active_model, DEEPSEEK);
-        assert!(s.pending.is_none());
-        assert_eq!(s.selected_mode.as_deref(), Some("Planner"));
-        assert_eq!(s.effective_model(&validated_modes()), DEEPSEEK);
-    }
-
-    #[test]
-    fn model_change_preserves_selected_mode() {
-        let modes = Modes::new(vec![
-            ValidatedMode { name: "Planner".into(), model: SONNET.into(), reasoning_effort: None },
-            ValidatedMode { name: "Coder".into(), model: DEEPSEEK.into(), reasoning_effort: None },
-        ]);
-        let mut s = SessionConfigState::with_selection(DEEPSEEK.into(), Some("Coder".into()), None);
-
-        s.apply_config_change(&modes, &available_models(), &ConfigSetting::Model(SONNET.into()))
-            .expect("model switch should apply");
-
-        assert_eq!(s.pending, Some(Pending::Model(SONNET.into())));
-        assert_eq!(s.selected_mode.as_deref(), Some("Coder"));
-        assert_eq!(s.effective_model(&modes), SONNET);
-    }
-
-    #[test]
-    fn unknown_mode_is_rejected() {
-        let (res, _) = apply(DEEPSEEK, None, None, &ConfigSetting::Mode("Unknown".into()));
-        assert!(res.is_err());
-    }
-
-    #[test]
-    fn effort_and_model_changes_preserve_mode_selection() {
-        let (res, s) = apply(SONNET, Some(RE::High), Some("Planner"), &ConfigSetting::ReasoningEffort(Some(RE::Low)));
-        assert!(res.is_ok());
-        assert_eq!(s.reasoning_effort, Some(RE::Low));
-        assert_eq!(s.selected_mode.as_deref(), Some("Planner"));
-
-        let (res, s) = apply(SONNET, Some(RE::Medium), Some("Planner"), &ConfigSetting::Model(DEEPSEEK.into()));
-        assert!(res.is_ok());
-        assert_eq!(s.pending, Some(Pending::Model(DEEPSEEK.into())));
-        assert_eq!(s.selected_mode.as_deref(), Some("Planner"));
-        assert_eq!(s.effective_model(&validated_modes()), DEEPSEEK);
     }
 }

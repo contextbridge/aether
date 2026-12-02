@@ -1,6 +1,10 @@
+use agent_client_protocol::Error;
+use agent_client_protocol::v2::schema::{InitialSessionConfigOption, SessionConfigOptionValue};
 use foxfire_acp::config_option_id::{ConfigOptionId, UnknownConfigOptionId};
 use llm::ReasoningEffort;
+use std::collections::HashSet;
 use thiserror::Error;
+use tracing::debug;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ConfigSetting {
@@ -9,7 +13,36 @@ pub(crate) enum ConfigSetting {
     ReasoningEffort(Option<ReasoningEffort>),
 }
 
+/// The settings a session setup request asks to start with, in order. Entries a session cannot apply are skipped, as
+/// the protocol asks, but a repeated config ID or an unsupported value type rejects the whole request.
+pub(crate) fn initial_settings(options: &[InitialSessionConfigOption]) -> Result<Vec<ConfigSetting>, Error> {
+    let mut seen = HashSet::new();
+    let mut settings = Vec::new();
+    for option in options {
+        let config_id = option.config_id.0.as_ref();
+        if !seen.insert(config_id) {
+            return Err(Error::invalid_params().data(format!("Duplicate initial config option '{config_id}'")));
+        }
+        match ConfigSetting::from_acp(config_id, &option.value) {
+            Ok(setting) => settings.push(setting),
+            Err(error @ ConfigSettingError::UnsupportedValueType { .. }) => {
+                return Err(Error::invalid_params().data(error.to_string()));
+            }
+            Err(error) => debug!(%error, "Ignoring initial config option"),
+        }
+    }
+    Ok(settings)
+}
+
 impl ConfigSetting {
+    pub(crate) fn from_acp(config_id: &str, value: &SessionConfigOptionValue) -> Result<Self, ConfigSettingError> {
+        match value {
+            SessionConfigOptionValue::Id { value } => Self::parse(config_id, &value.0),
+            SessionConfigOptionValue::Boolean { value } => Self::parse(config_id, &value.to_string()),
+            _ => Err(ConfigSettingError::UnsupportedValueType { config_id: config_id.to_string() }),
+        }
+    }
+
     pub(crate) fn parse(config_id: &str, value: &str) -> Result<Self, ConfigSettingError> {
         match config_id.parse()? {
             ConfigOptionId::Mode => Ok(Self::Mode(value.to_string())),
@@ -31,6 +64,8 @@ pub(crate) enum ConfigSettingError {
     UnknownConfigId(#[from] UnknownConfigOptionId),
     #[error("Invalid value '{value}' for config option '{config_id}'")]
     InvalidValue { config_id: String, value: String },
+    #[error("Unsupported value type for config option '{config_id}'")]
+    UnsupportedValueType { config_id: String },
 }
 
 #[cfg(test)]

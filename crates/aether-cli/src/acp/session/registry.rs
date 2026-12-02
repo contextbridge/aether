@@ -1,8 +1,11 @@
-use agent_client_protocol::v2::schema::SessionId;
-use std::future::Future;
+use super::config_setting::ConfigSetting;
+use super::factory::ResolvedSession;
+use crate::acp::protocol::mcp_transport::ClientLink;
+use agent_client_protocol::Error;
+use agent_client_protocol::v2::schema::{SessionConfigOption, SessionId};
 use tokio::sync::{Mutex, MutexGuard, mpsc};
 
-use super::actor::{SessionCommand, SessionHandle};
+use super::actor::{SessionActor, SessionCommand, SessionHandle};
 
 /// One live top-level session, not the saved-conversation store.
 /// Lifecycle requests hold the lock from stopping the old actor until its replacement is registered.
@@ -43,16 +46,22 @@ impl ActiveSession<'_> {
         self.0.as_ref().filter(|entry| entry.matches(session_id)).map(|entry| entry.handle.command_sender())
     }
 
-    pub(crate) async fn replace<T>(
+    pub(crate) async fn start(
         &mut self,
-        session_id: SessionId,
-        start: impl Future<Output = Result<SessionHandle, T>>,
-    ) -> Result<mpsc::Sender<SessionCommand>, T> {
+        session: ResolvedSession,
+        link: Option<ClientLink>,
+        replay: bool,
+        settings: &[ConfigSetting],
+    ) -> Result<(Vec<SessionConfigOption>, mpsc::Sender<SessionCommand>), Error> {
         self.stop_matching(None).await;
-        let handle = start.await?;
+        let session_id = session.session_id.clone();
+        let (handle, response) = SessionActor::spawn(session, link, replay, settings).await.map_err(|error| {
+            tracing::error!(%error, "Failed to start session actor");
+            Error::internal_error().data(error.to_string())
+        })?;
         let commands = handle.command_sender();
         *self.0 = Some(Entry { session_id, handle });
-        Ok(commands)
+        Ok((response, commands))
     }
 
     pub(crate) async fn stop_matching(&mut self, session_id: Option<&str>) {

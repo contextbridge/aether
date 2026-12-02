@@ -22,19 +22,19 @@ pub(crate) type AttachedClient = watch::Receiver<Option<ClientLink>>;
 #[derive(Clone)]
 pub(crate) struct ClientLink {
     cx: ConnectionTo<Client>,
-    servers: HashMap<String, McpServerAcpId>,
+    pub(crate) servers: Vec<McpServer>,
 }
 
 impl ClientLink {
-    pub(crate) fn new(cx: ConnectionTo<Client>, servers: &[McpServer]) -> Self {
-        let servers = servers
-            .iter()
-            .filter_map(|server| match server {
-                McpServer::Acp(server) => Some((server.name.clone(), server.server_id.clone())),
-                _ => None,
-            })
-            .collect();
+    pub(crate) fn new(cx: ConnectionTo<Client>, servers: Vec<McpServer>) -> Self {
         Self { cx, servers }
+    }
+
+    fn server_id(&self, name: &str) -> Option<&McpServerAcpId> {
+        self.servers.iter().rev().find_map(|s| match s {
+            McpServer::Acp(s) if s.name == name => Some(&s.server_id),
+            _ => None,
+        })
     }
 
     pub(crate) fn cx(&self) -> &ConnectionTo<Client> {
@@ -42,7 +42,7 @@ impl ClientLink {
     }
 
     pub(crate) fn hosts(&self, server: &McpServerAcp) -> bool {
-        self.servers.get(&server.name) == Some(&server.server_id)
+        self.server_id(&server.name) == Some(&server.server_id)
     }
 }
 
@@ -68,7 +68,7 @@ enum Inbound {
 
 impl AcpTransport {
     fn open(client: &ClientLink, name: &str, session_id: SessionId) -> Option<Self> {
-        let server = client.servers.get(name)?.clone();
+        let server = client.server_id(name)?.clone();
         let ids = WireIds(Uuid::new_v4());
         let (inbox, incoming) = mpsc::unbounded_channel();
         let notifications = Notifications { server: server.clone(), ids, inbox: inbox.clone() };

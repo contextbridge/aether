@@ -1,4 +1,5 @@
 use super::agent::acp_agent_builder;
+use super::protocol::mcp_transport::ClientLink;
 use super::protocol::notify;
 use aether_auth::OAuthCredentialStorage;
 use aether_telemetry::TelemetryRuntime;
@@ -8,8 +9,9 @@ use agent_client_protocol::v2::schema::{
     Implementation, InitializeRequest, InitializeResponse, ListSessionsRequest, ListSessionsResponse, LoginAuthRequest,
     LoginAuthResponse, LogoutAuthRequest, LogoutAuthResponse, McpCapabilities, NewSessionRequest, NewSessionResponse,
     PromptAudioCapabilities, PromptCapabilities, PromptEmbeddedContextCapabilities, PromptImageCapabilities,
-    PromptRequest, PromptResponse, ResumeSessionRequest, ResumeSessionResponse, SessionId,
-    SetSessionConfigOptionRequest, SetSessionConfigOptionResponse, SetSessionTitleRequest, SetSessionTitleResponse,
+    PromptRequest, PromptResponse, ResumeSessionRequest, ResumeSessionResponse, SessionId, SessionOptionsRequest,
+    SessionOptionsResponse, SetSessionConfigOptionRequest, SetSessionConfigOptionResponse, SetSessionTitleRequest,
+    SetSessionTitleResponse,
 };
 use agent_client_protocol::{Agent, Client, ConnectTo, ConnectionTo, Error, Responder};
 use foxfire_acp::aether::{
@@ -31,11 +33,9 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 
 use super::session::actor::SessionCommand;
-use super::session::actor::{SessionActor, SessionActorInit};
-use super::session::config_setting::ConfigSetting;
+use super::session::config_setting::{ConfigSetting, initial_settings};
 use super::session::factory::{SessionFactory, SessionFactoryConfig};
 use super::session::prompts::PromptReplies;
-use super::session::registry::ActiveSession;
 use super::session::{SessionRegistry, paginate_summaries};
 use crate::workspace::{WorkspaceError, WorkspaceManager, current_ref};
 use aether_sessions::{SessionStore, SessionStoreError};
@@ -195,6 +195,7 @@ impl AcpState {
                     .acp(acp::McpAcpCapabilities::new()),
             )
             .title(acp::SessionTitleCapabilities::new())
+            .options(acp::SessionOptionsCapabilities::new())
             .meta(Some(aether_capabilities.to_meta()));
 
         let session_id = self.registry.session_id().await;
@@ -248,40 +249,25 @@ impl AcpState {
     pub(crate) async fn new_session(
         &self,
         req: NewSessionRequest,
-        cx: &ConnectionTo<Client>,
+        link: ClientLink,
     ) -> Result<NewSessionResponse, Error> {
-        let init = self.factory.prepare_new(req, Some(cx)).await?;
+        let settings = initial_settings(&req.config_options)?;
+        let init = self.factory.resolve(req.cwd.into_inner(), None).await?;
         let session_id = init.session_id.clone();
-        let (config_options, _) = self.activate(&mut self.registry.lock().await, init).await?;
+        let (config_options, _) = self.registry.lock().await.start(init, Some(link), false, &settings).await?;
         Ok(NewSessionResponse::new(session_id).config_options(config_options))
     }
 
     pub(super) async fn start_session(&self, prompt: String) -> Result<SessionId, Error> {
-        let request = NewSessionRequest::new(acp::AbsolutePath::new(self.cwd.clone()));
-        let init = self.factory.prepare_new(request, None).await?;
+        let init = self.factory.resolve(self.cwd.clone(), None).await?;
         let session_id = init.session_id.clone();
-        let (_, commands) = self.activate(&mut self.registry.lock().await, init).await?;
+        let (_, commands) = self.registry.lock().await.start(init, None, false, &[]).await?;
         let request = PromptRequest::new(session_id.clone(), vec![prompt.into()]);
         commands
             .send(SessionCommand::Prompt(request, PromptReplies::default()))
             .await
             .map_err(|_| Error::internal_error())?;
         Ok(session_id)
-    }
-
-    async fn activate(
-        &self,
-        active: &mut ActiveSession<'_>,
-        init: SessionActorInit,
-    ) -> Result<(Vec<acp::SessionConfigOption>, mpsc::Sender<SessionCommand>), Error> {
-        let config_options =
-            init.config.config_options(&init.modes, &init.available, init.oauth_credential_store.as_ref());
-        let session_id = init.session_id.clone();
-        let commands = active.replace(session_id, SessionActor::spawn(init)).await.map_err(|e| {
-            error!("Failed to start session actor: {e}");
-            Error::internal_error().data(e.to_string())
-        })?;
-        Ok((config_options, commands))
     }
 
     pub(crate) async fn logout(
@@ -298,7 +284,7 @@ impl AcpState {
     pub(crate) async fn resume_session(
         &self,
         req: ResumeSessionRequest,
-        cx: &ConnectionTo<Client>,
+        link: ClientLink,
     ) -> Result<ResumeSessionResponse, Error> {
         let replay = match &req.replay_from {
             Some(acp::ReplayFrom::Start(_)) => true,
@@ -306,29 +292,32 @@ impl AcpState {
             Some(_) => return Err(Error::invalid_params()),
         };
 
+        let settings = initial_settings(&req.config_options)?;
+        let cwd = req.cwd.into_inner();
         let mut active = self.registry.lock().await;
-        if let Some(sender) = active.lookup(Some(req.session_id.0.as_ref())) {
+        let options = if let Some(sender) = active.lookup(Some(&req.session_id.0)) {
             drop(active);
-            let (config_tx, config_rx) = oneshot::channel();
+            actor_options(sender, |reply| SessionCommand::Attach { link, cwd, settings, replay, reply }).await?
+        } else {
+            let init = self.factory.resolve(cwd, Some(req.session_id)).await?;
+            active.start(init, Some(link), replay, &settings).await?.0
+        };
+        Ok(ResumeSessionResponse::new().config_options(options))
+    }
 
-            sender
-                .send(SessionCommand::Attach {
-                    connection: cx.clone(),
-                    cwd: req.cwd.into_inner(),
-                    mcp_servers: req.mcp_servers,
-                    replay,
-                    reply: config_tx,
-                })
-                .await
-                .map_err(|_| Error::internal_error())?;
-
-            let options = config_rx.await.map_err(|_| Error::internal_error())??;
-            return Ok(ResumeSessionResponse::new().config_options(options));
-        }
-
-        let init = self.factory.prepare_resume(req, cx, replay).await?;
-        let (config_options, _) = self.activate(&mut active, init).await?;
-        Ok(ResumeSessionResponse::new().config_options(config_options))
+    pub(crate) async fn session_options(&self, req: SessionOptionsRequest) -> Result<SessionOptionsResponse, Error> {
+        let live = match &req.session_id {
+            Some(session_id) => self.registry.lookup(Some(session_id.0.as_ref())).await,
+            None => None,
+        };
+        let options = match live {
+            Some(sender) => {
+                actor_options(sender, |reply| SessionCommand::ConfigOptions { cwd: req.cwd.into_inner(), reply })
+                    .await?
+            }
+            None => self.factory.resolve(req.cwd.into_inner(), req.session_id).await?.config_options(),
+        };
+        Ok(SessionOptionsResponse::new().config_options(options))
     }
 
     pub(crate) async fn close_session(&self, req: CloseSessionRequest) -> Result<CloseSessionResponse, Error> {
@@ -509,18 +498,7 @@ impl AcpState {
         responder: Responder<SetSessionConfigOptionResponse>,
     ) {
         let session_id = args.session_id.0.to_string();
-        let config_id = args.config_id.0.to_string();
-        let value = match args.value {
-            acp::SessionConfigOptionValue::Id { value } => value.0.to_string(),
-            acp::SessionConfigOptionValue::Boolean { value } => value.to_string(),
-            _ => {
-                respond_err(responder, Error::invalid_params());
-                return;
-            }
-        };
-        info!("set_session_config_option: session={session_id}, config={config_id}, value={value}");
-
-        let setting = match ConfigSetting::parse(&config_id, &value) {
+        let setting = match ConfigSetting::from_acp(&args.config_id.0, &args.value) {
             Ok(setting) => setting,
             Err(e) => {
                 error!("{e}");
@@ -528,6 +506,7 @@ impl AcpState {
                 return;
             }
         };
+        info!("set_session_config_option: session={session_id}, setting={setting:?}");
 
         self.route(&session_id, SessionCommand::SetConfig { setting, responder }).await;
     }
@@ -561,10 +540,8 @@ impl AcpState {
     }
 
     #[cfg(any(test, feature = "testing"))]
-    pub(crate) async fn register_session(&self, init: SessionActorInit) {
-        let session_id = init.session_id.clone();
-        let start = SessionActor::spawn(init);
-        self.registry.lock().await.replace(session_id, start).await.expect("test session actor spawns");
+    pub(crate) async fn register_session(&self, init: super::session::factory::ResolvedSession, link: ClientLink) {
+        self.registry.lock().await.start(init, Some(link), false, &[]).await.expect("test session actor spawns");
     }
 
     async fn serve_attached(
@@ -687,6 +664,15 @@ fn provider_account(model: &LlmModel, store: &dyn OAuthCredentialStorage) -> Opt
         .required_env_var()
         .filter(|var| std::env::var_os(var).is_some())
         .map(|_| acp::AuthAccount::new(format!("{provider} API key")))
+}
+
+async fn actor_options(
+    sender: mpsc::Sender<SessionCommand>,
+    command: impl FnOnce(oneshot::Sender<Result<Vec<acp::SessionConfigOption>, Error>>) -> SessionCommand,
+) -> Result<Vec<acp::SessionConfigOption>, Error> {
+    let (reply, result) = oneshot::channel();
+    sender.send(command(reply)).await.map_err(|_| Error::internal_error())?;
+    result.await.map_err(|_| Error::internal_error())?
 }
 
 fn prompt_capabilities_for_models(models: &[LlmModel]) -> PromptCapabilities {

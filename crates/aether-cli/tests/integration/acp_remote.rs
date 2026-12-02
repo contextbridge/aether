@@ -31,7 +31,7 @@ async fn initialize_remote_metadata_always_tracks_live_session() {
         let info = foxfire_acp::aether::RemoteServerInfo::from_meta(harness.initialize_response.meta.as_ref()).unwrap();
         assert_eq!(info.cwd, std::path::PathBuf::from("/server/workspace"));
         assert_eq!(info.session_id, Some(id.clone()));
-        harness.client_cx.send_request(CloseSessionRequest::new(id)).block_task().await.unwrap();
+        harness.request(CloseSessionRequest::new(id)).await.unwrap();
         harness.disconnect().await;
         harness.reconnect().await;
         let info = foxfire_acp::aether::RemoteServerInfo::from_meta(harness.initialize_response.meta.as_ref()).unwrap();
@@ -179,7 +179,7 @@ async fn invalid_live_resume_leaves_original_turn_running() {
             let mut value = serde_json::to_value(ResumeSessionRequest::new(id.clone(), AbsolutePath::new("/tmp"))).unwrap();
             value.as_object_mut().unwrap().extend(overrides.as_object().unwrap().clone());
             let request: ResumeSessionRequest = serde_json::from_value(value).unwrap();
-            assert!(harness.client_cx.send_request(request).block_task().await.is_err());
+            assert!(harness.request(request).await.is_err());
             assert_no_ended_turn(&harness, &id);
         }
         finish_original_turn(&mut harness, &id, release).await;
@@ -268,9 +268,7 @@ async fn repeated_attachment_replays_history_and_preserves_config_and_mcp() {
         harness.prompt(&id, "first prompt").await.expect("first prompt accepted");
         harness.expect_idle(&id, StopReason::EndTurn).await;
         let configured = harness
-            .client_cx
-            .send_request(SetSessionConfigOptionRequest::new(id.clone(), "reasoning_effort", "high"))
-            .block_task()
+            .request(SetSessionConfigOptionRequest::new(id.clone(), "reasoning_effort", "high"))
             .await
             .expect("configure live session");
         for cycle in 0..4 {
@@ -280,7 +278,7 @@ async fn repeated_attachment_replays_history_and_preserves_config_and_mcp() {
             if cycle < 3 {
                 request = request.replay_from(ReplayFrom::Start(ReplayFromStart::new()));
             }
-            let response = harness.client_cx.send_request(request).block_task().await.expect("reattach");
+            let response = harness.request(request).await.expect("reattach");
             assert_eq!(response.config_options, configured.config_options);
             let mut users = 0;
             let mut agents = 0;
@@ -315,28 +313,22 @@ async fn new_and_restored_sessions_retain_their_client_mcp_inputs() {
             .unwrap(),
         ];
         let created = harness
-            .client_cx
-            .send_request(NewSessionRequest::new(AbsolutePath::new("/tmp")).mcp_servers(servers.clone()))
-            .block_task()
+            .request(NewSessionRequest::new(AbsolutePath::new("/tmp")).mcp_servers(servers.clone()))
             .await
             .expect("create session with client MCP inputs");
         for restore in [false, true] {
             if restore {
                 harness
-                    .client_cx
-                    .send_request(CloseSessionRequest::new(created.session_id.clone()))
-                    .block_task()
+                    .request(CloseSessionRequest::new(created.session_id.clone()))
                     .await
                     .expect("close before saved restore");
             }
             let request = ResumeSessionRequest::new(created.session_id.clone(), AbsolutePath::new("/tmp"))
                 .mcp_servers(servers.clone());
-            harness.client_cx.send_request(request).block_task().await.expect("matching inputs accepted");
+            harness.request(request).await.expect("matching inputs accepted");
             assert!(
                 harness
-                    .client_cx
-                    .send_request(ResumeSessionRequest::new(created.session_id.clone(), AbsolutePath::new("/tmp")))
-                    .block_task()
+                    .request(ResumeSessionRequest::new(created.session_id.clone(), AbsolutePath::new("/tmp")))
                     .await
                     .is_err(),
                 "omitting client MCP configuration must not rebuild a live session"

@@ -3,19 +3,17 @@ use aether_core::agent_spec::AgentSpec;
 use aether_core::core::{AgentDeps, SubAgentSessions};
 use aether_core::events::DynObserverFactory;
 use aether_project::AgentCatalog;
-use aether_sessions::model::{SessionEvent, SessionMeta, last_agent_from_events};
-use agent_client_protocol::v2::schema::{self as acp, NewSessionRequest, ResumeSessionRequest, SessionId};
-use agent_client_protocol::{Client, ConnectionTo, Error};
-use llm::catalog::{LlmModel, get_local_models};
-use llm::types::IsoString;
-use llm::{ProviderConnectionOverrides, ReasoningEffort};
+use aether_sessions::model::{SessionControlEvent, SessionEvent, SessionMeta};
+use agent_client_protocol::Error;
+use agent_client_protocol::v2::schema::{self as acp, SessionId};
+use llm::ProviderConnectionOverrides;
+use llm::catalog::{LlmModel, ModelSpec, get_local_models};
 use mcp_utils::model::ElicitationCapability;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use tokio::sync::OnceCell;
-use tracing::{error, info, warn};
+use tracing::{error, warn};
 
-use super::actor::SessionActorInit;
 use super::agent_key::AgentKey;
 use super::agents::SessionAgents;
 use super::config::SessionConfigState;
@@ -44,6 +42,29 @@ pub(crate) struct SessionFactoryConfig {
     pub(crate) provider_connections: ProviderConnectionOverrides,
     pub(crate) runtime_factory: Option<Arc<dyn RuntimeFactory>>,
     pub(crate) hooks: SessionHooks,
+}
+
+pub(crate) struct ResolvedSession {
+    pub session_id: SessionId,
+    /// Whether the session already has saved history, as opposed to being created by this request.
+    pub saved: bool,
+    pub cwd: PathBuf,
+    pub repository: Arc<SessionStore>,
+    pub oauth_credential_store: Arc<dyn OAuthCredentialStorage>,
+    pub agent_deps: AgentDeps,
+    pub specs: SessionAgents,
+    pub runtime_factory: Arc<dyn RuntimeFactory>,
+    pub transcript: Vec<SessionEvent>,
+    pub modes: Modes,
+    pub available: Arc<[LlmModel]>,
+    pub config: SessionConfigState,
+    pub hooks: SessionHooks,
+}
+
+impl ResolvedSession {
+    pub(crate) fn config_options(&self) -> Vec<acp::SessionConfigOption> {
+        self.config.config_options(&self.modes, &self.available, self.oauth_credential_store.as_ref())
+    }
 }
 
 impl SessionFactory {
@@ -79,70 +100,53 @@ impl SessionFactory {
         self.agent_deps.forget_cached_credentials().await;
     }
 
-    pub(crate) async fn prepare_new(
-        &self,
-        args: NewSessionRequest,
-        cx: Option<&ConnectionTo<Client>>,
-    ) -> Result<SessionActorInit, Error> {
-        let cwd = args.cwd.into_inner();
-        info!("Creating new session with cwd: {cwd:?}");
-        let session_id = uuid::Uuid::new_v4().to_string();
-
-        let mut mode_catalog = self.load_mode_catalog(&cwd).await?;
-        let default_model = pick_default_model(&mode_catalog.available).cloned().ok_or_else(|| {
-            error!("No models available — set an API key env var (e.g. ANTHROPIC_API_KEY)");
-            Error::internal_error()
-        })?;
-        let resolved = self.resolve_new_session(&mut mode_catalog, &default_model)?;
-
-        let meta = SessionMeta {
-            session_id: session_id.clone(),
-            cwd: cwd.clone(),
-            model: resolved.config.active_model.clone(),
-            selected_mode: resolved.config.selected_mode.clone(),
-            created_at: IsoString::now().0,
+    /// Resolve the starting state without writing history, connecting MCPs, or spawning an agent.
+    pub(crate) async fn resolve(&self, cwd: PathBuf, id: Option<SessionId>) -> Result<ResolvedSession, Error> {
+        let mut catalog = self.load_mode_catalog(&cwd).await?;
+        let saved = id.is_some();
+        let (session_id, config, transcript) = match id {
+            Some(id) => {
+                let (meta, events) = self.load_session(&id)?;
+                (id, resolve_loaded_session(&mut catalog, &meta, &events)?, events)
+            }
+            None => {
+                (SessionId::new(uuid::Uuid::new_v4().to_string()), self.resolve_new_session(&mut catalog)?, Vec::new())
+            }
         };
-        if let Err(e) = self.session_store.append_meta(&session_id, &meta) {
-            error!("Failed to write session meta: {e}");
-        }
-
-        Ok(self.prepare_session(
-            SessionId::new(session_id),
+        let agent_deps = self.session_deps(catalog.specs.catalog(), &session_id.0);
+        let runtime_factory = self
+            .config
+            .runtime_factory
+            .clone()
+            .unwrap_or_else(|| self.production_runtime_factory(cwd.clone(), agent_deps.clone()));
+        Ok(ResolvedSession {
+            session_id,
+            saved,
             cwd,
-            args.mcp_servers,
-            mode_catalog,
-            resolved,
-            Vec::new(),
-            false,
-            cx,
-        ))
+            agent_deps,
+            runtime_factory,
+            transcript,
+            repository: self.session_store.clone(),
+            oauth_credential_store: self.oauth_credential_store.clone(),
+            config,
+            specs: catalog.specs,
+            modes: catalog.modes,
+            available: catalog.available,
+            hooks: self.config.hooks.clone(),
+        })
     }
 
-    pub(crate) async fn prepare_resume(
-        &self,
-        args: ResumeSessionRequest,
-        cx: &ConnectionTo<Client>,
-        replay: bool,
-    ) -> Result<SessionActorInit, Error> {
-        let ResumeSessionRequest { session_id, cwd, mcp_servers, .. } = args;
-        let cwd = cwd.into_inner();
-        let session_id_string = session_id.0.to_string();
-        info!("Restoring session: {session_id_string}");
-
-        let (meta, events) = self.session_store.load(&session_id_string).map_err(|error| match error {
+    fn load_session(&self, session_id: &SessionId) -> Result<(SessionMeta, Vec<SessionEvent>), Error> {
+        self.session_store.load(&session_id.0).map_err(|error| match error {
             SessionStoreError::Io(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                error!("Session not found: {session_id_string}");
-                Error::invalid_params()
+                error!("Session not found: {session_id}");
+                acp::Error::session_not_found(session_id.clone()).into()
             }
             error => {
-                error!("Failed to load session {session_id_string}: {error}");
+                error!("Failed to load session {session_id}: {error}");
                 Error::internal_error()
             }
-        })?;
-
-        let mut mode_catalog = self.load_mode_catalog(&cwd).await?;
-        let resolved = resolve_loaded_session(&mut mode_catalog, &meta, &events)?;
-        Ok(self.prepare_session(session_id, cwd, mcp_servers, mode_catalog, resolved, events, replay, Some(cx)))
+        })
     }
 
     fn session_deps(&self, catalog: &AgentCatalog, session_id: &str) -> AgentDeps {
@@ -157,49 +161,11 @@ impl SessionFactory {
         Arc::new(ProductionRuntimeFactory::new(cwd, deps, self.elicitation.get().cloned().unwrap_or_default()))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn prepare_session(
-        &self,
-        session_id: SessionId,
-        cwd: PathBuf,
-        mcp_servers: Vec<acp::McpServer>,
-        mode_catalog: SessionModeCatalog,
-        resolved: ResolvedSession,
-        transcript: Vec<SessionEvent>,
-        replay: bool,
-        cx: Option<&ConnectionTo<Client>>,
-    ) -> SessionActorInit {
-        let agent_deps = self.session_deps(mode_catalog.specs.catalog(), session_id.0.as_ref());
-        let runtime_factory = self
-            .config
-            .runtime_factory
-            .clone()
-            .unwrap_or_else(|| self.production_runtime_factory(cwd.clone(), agent_deps.clone()));
-        SessionActorInit {
-            session_id,
-            cwd,
-            mcp_servers,
-            connection: cx.cloned(),
-            repository: self.session_store.clone(),
-            oauth_credential_store: Arc::clone(&self.oauth_credential_store),
-            agent_deps,
-            active_agent: resolved.active_agent,
-            specs: mode_catalog.specs,
-            runtime_factory,
-            transcript,
-            replay,
-            modes: mode_catalog.modes,
-            available: mode_catalog.available,
-            config: resolved.config,
-            hooks: self.config.hooks.clone(),
-        }
-    }
-
-    fn resolve_new_session(
-        &self,
-        mode_catalog: &mut SessionModeCatalog,
-        default_model: &LlmModel,
-    ) -> Result<ResolvedSession, Error> {
+    fn resolve_new_session(&self, mode_catalog: &mut SessionModeCatalog) -> Result<SessionConfigState, Error> {
+        let default_model = pick_default_model(&mode_catalog.available).cloned().ok_or_else(|| {
+            error!("No models available — set an API key env var (e.g. ANTHROPIC_API_KEY)");
+            Error::internal_error()
+        })?;
         let selection = match &self.config.initial_selection {
             InitialSessionSelection::Agent(agent) => {
                 if !mode_catalog.modes.iter().any(|mode| mode.name == *agent) {
@@ -259,49 +225,47 @@ struct SessionModeCatalog {
     available: Arc<[LlmModel]>,
 }
 
-struct ResolvedSession {
-    active_agent: AgentKey,
-    config: SessionConfigState,
-}
-
 fn resolve_loaded_session(
     mode_catalog: &mut SessionModeCatalog,
     meta: &SessionMeta,
     events: &[SessionEvent],
-) -> Result<ResolvedSession, Error> {
-    if let Some(name) = last_agent_from_events(meta.selected_mode.clone(), events).as_deref() {
+) -> Result<SessionConfigState, Error> {
+    let last_switch = events.iter().rev().find_map(|event| match event {
+        SessionEvent::Control(SessionControlEvent::AgentSwitched { to, .. }) => Some(to.as_deref()),
+        _ => None,
+    });
+    if let Some(Some(name)) = last_switch {
         return resolve_named_session(mode_catalog, name);
     }
-
-    let parsed_model: LlmModel = meta.model.parse().map_err(|e: String| {
-        error!("Failed to parse restored model '{}': {e}", meta.model);
+    let model = meta.model.parse::<ModelSpec>().map_err(|error| {
+        error!(%error, "Failed to parse restored model '{}'", meta.model);
         Error::invalid_params()
     })?;
-    Ok(resolve_model_session(mode_catalog, &parsed_model, None))
+    if last_switch.is_none()
+        && let Some(name) = &meta.selected_mode
+    {
+        let mut config = resolve_named_session(mode_catalog, name)?;
+        config.model = model.to_string();
+        config.reasoning_effort = model.clamp_reasoning_effort(config.reasoning_effort);
+        return Ok(config);
+    }
+    let mut spec = mode_catalog.specs.catalog().default_spec(&model.models()[0], None);
+    spec.model = model.to_string();
+    Ok(resolve_model_spec_session(mode_catalog, spec))
 }
 
-fn resolve_model_spec_session(mode_catalog: &mut SessionModeCatalog, spec: AgentSpec) -> ResolvedSession {
+fn resolve_model_spec_session(mode_catalog: &mut SessionModeCatalog, spec: AgentSpec) -> SessionConfigState {
     let config = SessionConfigState::with_selection(spec.model.clone(), None, spec.reasoning_effort);
     mode_catalog.specs.set_default(spec);
-    ResolvedSession { active_agent: AgentKey::Default, config }
+    config
 }
 
-fn resolve_model_session(
-    mode_catalog: &mut SessionModeCatalog,
-    model: &LlmModel,
-    reasoning_effort: Option<ReasoningEffort>,
-) -> ResolvedSession {
-    let spec = mode_catalog.specs.catalog().default_spec(model, reasoning_effort);
-    resolve_model_spec_session(mode_catalog, spec)
-}
-
-fn resolve_named_session(mode_catalog: &SessionModeCatalog, name: &str) -> Result<ResolvedSession, Error> {
+fn resolve_named_session(mode_catalog: &SessionModeCatalog, name: &str) -> Result<SessionConfigState, Error> {
     let spec = mode_catalog.specs.get(&AgentKey::Named(name.to_owned())).ok_or_else(|| {
         error!("Failed to resolve runtime inputs for mode '{name}'");
         Error::invalid_params()
     })?;
-    let config = SessionConfigState::with_selection(spec.model.clone(), Some(name.to_string()), spec.reasoning_effort);
-    Ok(ResolvedSession { active_agent: AgentKey::Named(name.to_string()), config })
+    Ok(SessionConfigState::with_selection(spec.model.clone(), Some(name.to_string()), spec.reasoning_effort))
 }
 
 fn parse_available_model(model: &str, available: &[LlmModel]) -> Result<LlmModel, Error> {

@@ -110,7 +110,7 @@ async fn failed_turn_is_reported_once_under_a_stable_id_and_kept_out_of_resumed_
         let live = error_message_ids(&mut harness, &id).await;
         assert_eq!(live.len(), 1, "live turn reports the failure once");
 
-        harness.client_cx.send_request(CloseSessionRequest::new(id.clone())).block_task().await.unwrap();
+        harness.request(CloseSessionRequest::new(id.clone())).await.unwrap();
         harness.resume_with_replay(&id).await;
         harness.prompt(&id, "again").await.unwrap();
         let replayed = error_message_ids(&mut harness, &id).await;
@@ -131,7 +131,7 @@ async fn a_retried_prompt_answers_with_the_original_message_even_after_resume() 
         harness.expect_idle(&id, StopReason::EndTurn).await;
 
         let retried = keyed_prompt(&harness, &id, "hi", "submission").await?;
-        harness.client_cx.send_request(CloseSessionRequest::new(id.clone())).block_task().await?;
+        harness.request(CloseSessionRequest::new(id.clone())).await?;
         harness.resume(&id).await;
         let resumed = keyed_prompt(&harness, &id, "hi", "submission").await?;
 
@@ -321,7 +321,7 @@ async fn queued_prompt_is_resumed_where_it_was_inserted() -> TestResult {
         queue_prompt_behind_running_reply(&mut harness, &id).await?;
         harness.expect_idle(&id, StopReason::EndTurn).await;
 
-        harness.client_cx.send_request(CloseSessionRequest::new(id.clone())).block_task().await?;
+        harness.request(CloseSessionRequest::new(id.clone())).await?;
         harness.resume(&id).await;
         harness.prompt(&id, "third").await?;
         harness.expect_idle(&id, StopReason::EndTurn).await;
@@ -539,11 +539,7 @@ async fn pending_retry(cancel: bool) -> TestResult {
         let original = submit();
         expansion.reached().await;
         let retry = submit();
-        harness
-            .client_cx
-            .send_request(SetSessionConfigOptionRequest::new(id.clone(), "reasoning_effort", "high"))
-            .block_task()
-            .await?;
+        harness.request(SetSessionConfigOptionRequest::new(id.clone(), "reasoning_effort", "high")).await?;
         if cancel {
             harness.client_cx.send_notification(CancelSessionNotification::new(id.clone()))?;
         } else {
@@ -572,7 +568,7 @@ fn keyed_prompt(
 ) -> impl Future<Output = Result<PromptResponse, agent_client_protocol::Error>> + use<> {
     let key = IdempotencyKey::new(key).expect("valid idempotency key");
     let request = PromptRequest::new(id.clone(), vec![text.into()]).idempotency_key(key);
-    harness.client_cx.send_request(request).block_task()
+    harness.request(request)
 }
 
 fn failing_provider() -> FakeLlmProvider {

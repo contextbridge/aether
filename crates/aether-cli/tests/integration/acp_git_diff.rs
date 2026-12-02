@@ -60,12 +60,8 @@ async fn git_diff_refresh_tracks_scope_and_reports_status_ref() {
         assert!(changed_paths(&update).iter().any(|path| path == "committed.txt"), "staged change must be visible");
         assert!(matches!(next_event(&mut harness).await, Event::RequestResult(Ok(()))));
 
-        let status = harness
-            .client_cx
-            .send_request(WorkspaceStatusPayload { session_id: "s1".to_string() })
-            .block_task()
-            .await
-            .expect("status succeeds");
+        let status =
+            harness.request(WorkspaceStatusPayload { session_id: "s1".to_string() }).await.expect("status succeeds");
         assert_ne!(status.display_dir, "");
     })
     .await;
@@ -109,9 +105,7 @@ async fn git_diff_open_outside_repository_reports_not_repository() {
         assert!(error.message.contains("not inside a Git worktree"), "unexpected message: {}", error.message);
 
         let status = harness
-            .client_cx
-            .send_request(WorkspaceStatusPayload { session_id: "s1".to_string() })
-            .block_task()
+            .request(WorkspaceStatusPayload { session_id: "s1".to_string() })
             .await
             .expect("status succeeds outside a repo");
         assert_eq!(status.git_ref, None);
@@ -141,9 +135,7 @@ async fn git_diff_commands_for_unknown_sessions_are_ignored() {
 async fn live(harness: &AcpTestHarness, session_id: &str, cwd: &std::path::Path) {
     use agent_client_protocol::v2::schema::ResumeSessionRequest;
     harness
-        .client_cx
-        .send_request(ResumeSessionRequest::new(session_id, AbsolutePath::new(cwd)))
-        .block_task()
+        .request(ResumeSessionRequest::new(session_id, AbsolutePath::new(cwd)))
         .await
         .expect("resume session for git diff");
 }

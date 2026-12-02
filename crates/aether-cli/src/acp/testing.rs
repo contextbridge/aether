@@ -1,9 +1,9 @@
+use super::protocol::mcp_transport::ClientLink;
 use super::server::{AcpServer, ServerRunError};
-use super::session::actor::SessionActorInit;
-use super::session::agent_key::AgentKey;
 use super::session::agents::SessionAgents;
 use super::session::config::SessionConfigState;
 use super::session::error::SessionError;
+use super::session::factory::ResolvedSession;
 use super::session::factory::SessionFactoryConfig;
 use super::session::hooks::SessionHooks;
 use super::session::model::{Modes, ValidatedMode};
@@ -31,7 +31,7 @@ use agent_client_protocol::v2::schema::{
     PromptResponse, ReplayFrom, ReplayFromStart, ResumeSessionRequest, SessionId, SessionUpdate, StateUpdate,
     StopReason,
 };
-use agent_client_protocol::{Agent, Channel, Client, ConnectionTo};
+use agent_client_protocol::{Agent, Channel, Client, ConnectionTo, JsonRpcRequest};
 use foxfire_acp::aether::McpNotification;
 use foxfire_acp::mcp_status::McpServerStatusEntry;
 use foxfire_acp::testing::{TestPeer, initialize_request};
@@ -191,11 +191,8 @@ impl TestSessionBuilder<'_> {
         let mut specs = SessionAgents::new(AgentCatalog::empty(PathBuf::from("/tmp")));
         specs.set_default(AgentSpec::bare(&default_model, None, Vec::new()));
         let config = SessionConfigState::with_selection(model, None, None);
-        let init = SessionActorInit {
-            mcp_servers: client_servers,
-            ..harness.session_init(id.clone(), specs, factory, config)
-        };
-        harness.state.register_session(init).await;
+        let init = harness.session_init(id.clone(), specs, factory, config);
+        harness.register(init, client_servers).await;
         id
     }
 }
@@ -231,6 +228,10 @@ impl AcpTestHarness {
 
     pub fn add_mcp_server(&self, server: ServerSpec) {
         self.runtime_control.lock().unwrap().extra_servers.push(server);
+    }
+
+    pub fn spawned_model(&self) -> String {
+        self.runtime_control.lock().unwrap().spawned_model.clone().expect("runtime spawned")
     }
 
     pub fn script_llm(&self, provider: FakeLlmProvider) {
@@ -283,22 +284,26 @@ impl AcpTestHarness {
     }
 
     pub async fn resume(&self, session_id: &SessionId) {
-        self.client_cx
-            .send_request(ResumeSessionRequest::new(session_id.clone(), AbsolutePath::new("/tmp")))
-            .block_task()
+        self.request(ResumeSessionRequest::new(session_id.clone(), AbsolutePath::new("/tmp")))
             .await
             .expect("session resumes");
     }
 
     pub async fn resume_with_replay(&self, session_id: &SessionId) {
-        self.client_cx
-            .send_request(
-                ResumeSessionRequest::new(session_id.clone(), AbsolutePath::new("/tmp"))
-                    .replay_from(ReplayFrom::Start(ReplayFromStart::new())),
-            )
-            .block_task()
-            .await
-            .expect("session resumes with replay");
+        self.request(
+            ResumeSessionRequest::new(session_id.clone(), AbsolutePath::new("/tmp"))
+                .replay_from(ReplayFrom::Start(ReplayFromStart::new())),
+        )
+        .await
+        .expect("session resumes with replay");
+    }
+
+    /// Sends `request` as the attached client and resolves to the agent's response.
+    pub fn request<T: JsonRpcRequest>(
+        &self,
+        request: T,
+    ) -> impl Future<Output = Result<T::Response, agent_client_protocol::Error>> + use<T> {
+        self.client_cx.send_request(request).block_task()
     }
 
     pub fn prompt<C: Into<ContentBlock>>(
@@ -306,7 +311,7 @@ impl AcpTestHarness {
         session_id: &SessionId,
         content: C,
     ) -> impl Future<Output = Result<PromptResponse, agent_client_protocol::Error>> + use<C> {
-        self.client_cx.send_request(PromptRequest::new(session_id.clone(), vec![content.into()])).block_task()
+        self.request(PromptRequest::new(session_id.clone(), vec![content.into()]))
     }
 
     /// Move this persistent host from its in-memory connection to a real port-zero listener.
@@ -349,23 +354,23 @@ impl AcpTestHarness {
     /// Runs `body` with a fresh harness on the current-thread `LocalSet` the
     /// host needs for its `spawn_local` tasks; tests must be annotated with
     /// `#[tokio::test(flavor = "current_thread")]`.
-    pub async fn run<F, Fut, T>(body: F) -> T
-    where
-        F: FnOnce(Self) -> Fut,
-        Fut: Future<Output = T>,
-    {
+    pub async fn run<T, U: Future<Output = T>>(body: impl FnOnce(Self) -> U) -> T {
         Self::run_with_hooks(SessionHooks::default(), body).await
     }
 
-    pub async fn run_with_hooks<F, Fut, T>(hooks: SessionHooks, body: F) -> T
-    where
-        F: FnOnce(Self) -> Fut,
-        Fut: Future<Output = T>,
-    {
-        LocalSet::new().run_until(Box::pin(async move { body(Self::start(hooks).await).await })).await
+    pub async fn run_with_hooks<T, U: Future<Output = T>>(hooks: SessionHooks, body: impl FnOnce(Self) -> U) -> T {
+        Self::run_configured(hooks, r#"{"agents":[]}"#.into(), body).await
     }
 
-    async fn start(hooks: SessionHooks) -> Self {
+    pub async fn run_configured<T, U: Future<Output = T>>(
+        hooks: SessionHooks,
+        settings: String,
+        body: impl FnOnce(Self) -> U,
+    ) -> T {
+        LocalSet::new().run_until(Box::pin(async move { body(Self::start(hooks, settings).await).await })).await
+    }
+
+    async fn start(hooks: SessionHooks, settings: String) -> Self {
         let tmp = tempfile::tempdir().expect("tempdir for session store");
         let session_store = Arc::new(SessionStore::from_path(tmp.path().to_path_buf()));
         let workspace_manager = Arc::new(WorkspaceManager::from_registry_path_with_cloner(
@@ -391,10 +396,7 @@ impl AcpTestHarness {
                 cwd: PathBuf::from("/tmp"),
                 sessions: SessionFactoryConfig {
                     initial_selection: InitialSessionSelection::default(),
-                    settings_source: SettingsSourceArgs {
-                        settings_json: Some(r#"{"agents":[]}"#.to_string()),
-                        settings_file: None,
-                    },
+                    settings_source: SettingsSourceArgs { settings_json: Some(settings), settings_file: None },
                     provider_connections: ProviderConnectionOverrides::default(),
                     runtime_factory: Some(runtime_factory),
                     hooks,
@@ -610,21 +612,23 @@ impl AcpTestHarness {
 
         let factory =
             Arc::new(FakeRuntimeFactory { cwd: PathBuf::from("/tmp"), agents, control: self.runtime_control.clone() });
-        let initial_agent = selected_mode.clone().unwrap_or_else(|| "Planner".to_string());
         let session_id = SessionId::new(session_id);
         let config = SessionConfigState::with_selection("anthropic:claude-sonnet-4-5".to_string(), selected_mode, None);
-        let init = SessionActorInit {
-            active_agent: AgentKey::Named(initial_agent),
+        let init = ResolvedSession {
             transcript: events,
             modes: switching_modes(),
             ..self.session_init(session_id.clone(), specs, factory, config)
         };
-        self.state.register_session(init).await;
+        self.register(init, Vec::new()).await;
         FakeAgentSwitchingSession { session_id, planner, coder }
     }
 
     pub fn append_stored_event(&self, session_id: &str, event: &SessionEvent) {
         self.session_store.append_event(session_id, event).expect("stored session event appends");
+    }
+
+    async fn register(&self, init: ResolvedSession, servers: Vec<McpServer>) {
+        self.state.register_session(init, ClientLink::new(self.agent_cx.clone(), servers)).await;
     }
 
     fn session_init(
@@ -633,20 +637,17 @@ impl AcpTestHarness {
         specs: SessionAgents,
         runtime_factory: Arc<dyn RuntimeFactory>,
         config: SessionConfigState,
-    ) -> SessionActorInit {
-        SessionActorInit {
+    ) -> ResolvedSession {
+        ResolvedSession {
             session_id,
+            saved: true,
             cwd: PathBuf::from("/tmp"),
-            mcp_servers: Vec::new(),
-            connection: Some(self.agent_cx.clone()),
             repository: self.session_store.clone(),
             oauth_credential_store: self.oauth_store.clone(),
             agent_deps: AgentDeps::new(self.oauth_store.clone(), None),
-            active_agent: AgentKey::Default,
             specs,
             runtime_factory,
             transcript: Vec::new(),
-            replay: false,
             modes: Modes::default(),
             available: LlmModel::all().into(),
             config,
@@ -822,6 +823,7 @@ struct FakeRuntimeFactory {
 
 #[derive(Default)]
 struct FakeRuntimeControl {
+    spawned_model: Option<String>,
     agents: Vec<mpsc::Sender<Command>>,
     pending: Option<(oneshot::Sender<()>, oneshot::Receiver<bool>)>,
     prompt_gate: Option<Gate>,
@@ -902,9 +904,11 @@ impl RuntimeFactory for FakeRuntimeFactory {
         }
 
         let runtime = builder.build(initial_messages).await?;
-        self.control.lock().unwrap().agents.push(runtime.agent_tx.clone());
+        let mut control = self.control.lock().unwrap();
+        control.spawned_model = Some(spec.model.clone());
+        control.agents.push(runtime.agent_tx.clone());
 
-        Ok(AgentRuntime::new(runtime))
+        Ok(AgentRuntime::new(runtime, spec.model.clone()))
     }
 }
 
@@ -916,7 +920,7 @@ struct StubRuntimeFactory {
 impl RuntimeFactory for StubRuntimeFactory {
     async fn spawn(
         &self,
-        _spec: &AgentSpec,
+        spec: &AgentSpec,
         _initial_messages: Vec<ChatMessage>,
         _usage_seed: Option<SessionUsageEvent>,
         _client_servers: Vec<ServerSpec>,
@@ -931,7 +935,7 @@ impl RuntimeFactory for StubRuntimeFactory {
                 }
             }
         });
-        Ok(AgentRuntime::new(runtime))
+        Ok(AgentRuntime::new(runtime, spec.model.clone()))
     }
 }
 

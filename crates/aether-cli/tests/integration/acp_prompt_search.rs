@@ -109,10 +109,5 @@ async fn prompt_search_request_with_empty_query_returns_no_results() {
 }
 
 async fn search(harness: &AcpTestHarness, query: &str) -> PromptSearchResponse {
-    harness
-        .client_cx
-        .send_request(PromptSearchParams { query: query.to_string(), limit: None })
-        .block_task()
-        .await
-        .expect("prompt search succeeds")
+    harness.request(PromptSearchParams { query: query.to_string(), limit: None }).await.expect("prompt search succeeds")
 }

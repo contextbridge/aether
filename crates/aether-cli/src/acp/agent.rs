@@ -1,8 +1,9 @@
+use super::protocol::mcp_transport::ClientLink;
 use super::state::AcpState;
 use agent_client_protocol::util::MatchDispatchFrom;
 use agent_client_protocol::v2::schema::{
     AuthStatusRequest, CancelSessionNotification, CloseSessionRequest, InitializeRequest, ListSessionsRequest,
-    LoginAuthRequest, LogoutAuthRequest, NewSessionRequest, PromptRequest, ResumeSessionRequest,
+    LoginAuthRequest, LogoutAuthRequest, NewSessionRequest, PromptRequest, ResumeSessionRequest, SessionOptionsRequest,
     SetSessionConfigOptionRequest, SetSessionTitleRequest,
 };
 use agent_client_protocol::{
@@ -38,8 +39,9 @@ impl HandleDispatchFrom<Client> for AcpHandlers {
                 spawn_response(&cx, state, responder, move |state, cx| async move { state.login(req, &cx).await })
             })
             .await
-            .if_request(async |req: NewSessionRequest, responder| {
-                spawn_response(&cx, state, responder, move |state, cx| async move { state.new_session(req, &cx).await })
+            .if_request(async |mut req: NewSessionRequest, responder| {
+                let link = ClientLink::new(cx.clone(), std::mem::take(&mut req.mcp_servers));
+                spawn_response(&cx, state, responder, move |state, _| async move { state.new_session(req, link).await })
             })
             .await
             .if_request(async |req: ListSessionsRequest, responder| {
@@ -58,13 +60,18 @@ impl HandleDispatchFrom<Client> for AcpHandlers {
                 spawn_response(&cx, state, responder, move |state, cx| async move { state.logout(req, &cx).await })
             })
             .await
-            .if_request(async |req: ResumeSessionRequest, responder| {
+            .if_request(async |mut req: ResumeSessionRequest, responder| {
+                let link = ClientLink::new(cx.clone(), std::mem::take(&mut req.mcp_servers));
                 spawn_response(
                     &cx,
                     state,
                     responder,
-                    move |state, cx| async move { state.resume_session(req, &cx).await },
+                    move |state, _| async move { state.resume_session(req, link).await },
                 )
+            })
+            .await
+            .if_request(async |req: SessionOptionsRequest, responder| {
+                spawn_response(&cx, state, responder, move |state, _| async move { state.session_options(req).await })
             })
             .await
             .if_request(async |req: CloseSessionRequest, responder| {
