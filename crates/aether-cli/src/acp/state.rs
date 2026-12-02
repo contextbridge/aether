@@ -30,11 +30,11 @@ use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 
-use super::protocol::content::map_acp_to_content_blocks;
-use super::session::actor::{ClientConnection, SessionCommand};
+use super::session::actor::SessionCommand;
 use super::session::actor::{SessionActor, SessionActorInit};
 use super::session::config_setting::ConfigSetting;
 use super::session::factory::{SessionFactory, SessionFactoryConfig};
+use super::session::prompts::PromptReplies;
 use super::session::registry::ActiveSession;
 use super::session::{SessionRegistry, paginate_summaries};
 use crate::workspace::{WorkspaceError, WorkspaceManager, current_ref};
@@ -261,13 +261,9 @@ impl AcpState {
         let init = self.factory.prepare_new(request, None).await?;
         let session_id = init.session_id.clone();
         let (_, commands) = self.activate(&mut self.registry.lock().await, init).await?;
-        let content = vec![ContentBlock::text(prompt)];
+        let request = PromptRequest::new(session_id.clone(), vec![prompt.into()]);
         commands
-            .send(SessionCommand::Prompt {
-                content: content.clone(),
-                display_content: content,
-                client_connection: ClientConnection::Detached,
-            })
+            .send(SessionCommand::Prompt(request, PromptReplies::default()))
             .await
             .map_err(|_| Error::internal_error())?;
         Ok(session_id)
@@ -494,13 +490,7 @@ impl AcpState {
     pub(crate) async fn route_prompt(&self, args: PromptRequest, responder: Responder<PromptResponse>) {
         info!("Received prompt for session: {:?}", args.session_id);
         let session_id = args.session_id.0.to_string();
-        let display_content = map_acp_to_content_blocks(foxfire_acp::content::display_content_blocks(&args.prompt));
-        let content = map_acp_to_content_blocks(args.prompt);
-        let command = SessionCommand::Prompt {
-            content,
-            display_content,
-            client_connection: ClientConnection::attached(responder),
-        };
+        let command = SessionCommand::Prompt(args, PromptReplies(vec![responder]));
         self.route(&session_id, command).await;
     }
 

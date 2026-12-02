@@ -4,7 +4,7 @@ use aether_auth::OAuthCredentialStorage;
 use aether_core::core::AgentDeps;
 use aether_core::events::{AgentCommand, AgentEvent, Command, TurnEvent, TurnOutcome};
 use aether_core::mcp::McpCatalog;
-use aether_sessions::model::{SessionControlEvent, SessionEvent, last_session_usage};
+use aether_sessions::model::{SessionControlEvent, SessionEvent, UserEvent, last_session_usage};
 use aether_sessions::transcript::conversation_messages_from_events;
 use agent_client_protocol::v2::schema::{
     self as acp, IdleStateUpdate, PromptResponse, RunningStateUpdate, SessionId, SessionUpdate,
@@ -37,9 +37,10 @@ use super::config_setting::ConfigSetting;
 use super::error::SessionError;
 use super::hooks::SessionHooks;
 use super::model::Modes;
-use super::prompts::{PromptQueue, SubmittedPrompt};
+use super::prompts::{PromptQueue, PromptReplies, submission_message_id};
 use super::runtime::{AgentRuntime, RuntimeFactory};
 use crate::acp::protocol::commands::available_commands;
+use crate::acp::protocol::content::map_acp_to_content_blocks;
 use crate::acp::protocol::events::{EventProjection, NotificationMode, stop_reason};
 use crate::acp::protocol::mcp::map_acp_mcp_servers;
 use crate::acp::protocol::mcp_transport::{AttachedClient, ClientLink};
@@ -56,11 +57,7 @@ const ELICITATION_CHANNEL_CAPACITY: usize = 32;
 /// A command routed to a single session's actor. The actor is the only consumer
 /// of these, so per-session state never needs an additional lock.
 pub(crate) enum SessionCommand {
-    Prompt {
-        content: Vec<ContentBlock>,
-        display_content: Vec<ContentBlock>,
-        client_connection: ClientConnection,
-    },
+    Prompt(acp::PromptRequest, PromptReplies),
     Cancel,
     Attach {
         connection: ConnectionTo<Client>,
@@ -89,7 +86,7 @@ pub(crate) enum SessionCommand {
 impl SessionCommand {
     pub(crate) fn reject(self, error: Error) {
         match self {
-            Self::Prompt { client_connection, .. } => client_connection.respond_with_error(error),
+            Self::Prompt(_, replies) => replies.finish(Err(error)),
             Self::SetConfig { responder, .. } => {
                 let _ = responder.respond_with_error(error);
             }
@@ -104,29 +101,6 @@ impl SessionCommand {
             | Self::GitDiffClose
             | Self::AuthenticateMcp { .. }
             | Self::RefreshConfigOptions => {}
-        }
-    }
-}
-
-pub(crate) enum ClientConnection {
-    Attached(Box<Responder<PromptResponse>>),
-    Detached,
-}
-
-impl ClientConnection {
-    pub(crate) fn attached(responder: Responder<PromptResponse>) -> Self {
-        Self::Attached(Box::new(responder))
-    }
-
-    pub(crate) fn respond(self, response: PromptResponse) {
-        if let Self::Attached(responder) = self {
-            let _ = responder.respond(response);
-        }
-    }
-
-    pub(crate) fn respond_with_error(self, error: Error) {
-        if let Self::Attached(responder) = self {
-            let _ = responder.respond_with_error(error);
         }
     }
 }
@@ -320,8 +294,14 @@ impl SessionActor {
                         warn!(%error, "Idle command task failed");
                     }
                 }
-                Some((message_id, content)) = self.prompts.next_prepared(), if self.prompts.is_preparing() => {
-                    self.submit_prompt(message_id, content).await;
+                Some((message_id, expansion)) = self.prompts.next_prepared() => {
+                    match expansion {
+                        Ok(content) => self.submit_prompt(message_id, content).await,
+                        Err(error) => {
+                            self.prompts.reject(&message_id, error);
+                            self.settle().await;
+                        }
+                    }
                 }
                 commands = async { self.command_refresh.as_mut().unwrap().await }, if self.command_refresh.is_some() => {
                     self.command_refresh = None;
@@ -435,9 +415,7 @@ impl SessionActor {
 impl SessionActor {
     async fn on_session_command(&mut self, cmd: SessionCommand) {
         match cmd {
-            SessionCommand::Prompt { content, display_content, client_connection: responder } => {
-                self.start_prompt(content, display_content, responder).await;
-            }
+            SessionCommand::Prompt(request, replies) => self.start_prompt(request, replies).await,
             SessionCommand::Attach { connection, cwd, mcp_servers, replay, reply } => {
                 if self.cwd != cwd || !same_servers(&self.mcp_servers, &mcp_servers) {
                     let _ = reply
@@ -451,7 +429,7 @@ impl SessionActor {
                 if replay {
                     replay_to_client(&self.transcript, &self.io);
                 }
-                let state = if self.prompts.is_running() {
+                let state = if self.prompts.running {
                     StateUpdate::Running(RunningStateUpdate::new())
                 } else {
                     StateUpdate::Idle(IdleStateUpdate::new())
@@ -486,30 +464,44 @@ impl SessionActor {
         }
     }
 
-    async fn start_prompt(
-        &mut self,
-        content: Vec<ContentBlock>,
-        display_content: Vec<ContentBlock>,
-        responder: ClientConnection,
-    ) {
+    async fn start_prompt(&mut self, request: acp::PromptRequest, responder: PromptReplies) {
+        let message_id = if let Some(key) = request.idempotency_key {
+            let id = submission_message_id(self.io.session_id(), &key);
+            if self.inserted(&id) {
+                responder.finish(Ok(PromptResponse::new(id.to_string())));
+                return;
+            }
+            if let Some(replies) = self.prompts.replies(&id) {
+                replies.0.extend(responder.0);
+                return;
+            }
+            id
+        } else {
+            MessageId::new()
+        };
+        let prompt = request.prompt;
+        let display_content = map_acp_to_content_blocks(foxfire_acp::content::display_content_blocks(&prompt));
+        let content = map_acp_to_content_blocks(prompt);
         let idle = self.prompts.is_idle();
-        let model = if idle { self.config.effective_model(&self.modes) } else { self.config.active_model.clone() };
+        let model = if idle {
+            self.config.effective_model(&self.modes)
+        } else {
+            self.config.active_model.clone()
+        };
         if let Err(error) = validate_prompt_support(&model, &content) {
-            responder.respond_with_error(error);
+            responder.finish(Err(error));
             return;
         }
         match self.prepare_prompt_runtime(idle).await {
             Ok(mcp) => {
-                self.prompts.prepare(
-                    display_content,
-                    responder,
-                    async move { expand_slash_command_in_content(&mcp, content).await }.boxed(),
-                );
+                self.prompts.prepare(message_id, display_content, responder, async move {
+                    Ok(expand_slash_command_in_content(&mcp, content).await)
+                });
                 self.reset_idle_deadline();
             }
             Err(error) => {
                 error!("Prompt preparation failed: {error}");
-                responder.respond_with_error(Error::internal_error());
+                responder.finish(Err(Error::internal_error()));
             }
         }
     }
@@ -517,7 +509,7 @@ impl SessionActor {
     async fn submit_prompt(&mut self, message_id: MessageId, content: Vec<ContentBlock>) {
         let command = Command::with_message_id(message_id.clone(), content.clone());
         match self.send_active_command(command).await {
-            Ok(()) => self.prompts.submit(message_id, content),
+            Ok(()) => self.prompts.submit(&message_id, content),
             Err(error) => {
                 error!("Failed to submit prompt: {error}");
                 self.prompts.reject(&message_id, Error::internal_error());
@@ -528,17 +520,17 @@ impl SessionActor {
 
     async fn cancel_turn(&mut self) {
         self.prompts.cancel_preparing();
-        if self.prompts.has_agent_work() {
-            let _ = self.send_active_command(Command::cancel()).await;
-        } else {
+        if self.prompts.is_idle() {
             self.settle().await;
+        } else {
+            let _ = self.send_active_command(Command::cancel()).await;
         }
     }
 
     async fn shutdown(&mut self) {
         self.cancel_turn().await;
-        self.prompts.cancel_submitted();
-        if self.prompts.is_running() {
+        self.prompts.cancel_remaining();
+        if self.prompts.running {
             self.finish_turn(StopReason::Cancelled).await;
         }
         self.git_diff.close().await;
@@ -548,11 +540,13 @@ impl SessionActor {
         match &event {
             AgentEvent::Turn(TurnEvent::Started { .. }) => self.begin_turn(),
             AgentEvent::Turn(TurnEvent::UserMessageInserted { message_id }) => self.insert_prompt(message_id),
-            AgentEvent::Turn(TurnEvent::UserMessageDiscarded { message_id }) => self.discard_prompt(message_id),
+            AgentEvent::Turn(TurnEvent::UserMessageDiscarded { message_id }) => {
+                self.prompts.reject(message_id, Error::request_cancelled());
+            }
             _ => {}
         }
         self.record_agent_event(&event);
-        if self.prompts.is_running()
+        if self.prompts.running
             && let Some(outcome) = event.turn_outcome()
         {
             if let TurnOutcome::Failed { error, .. } = outcome {
@@ -563,27 +557,27 @@ impl SessionActor {
     }
 
     fn begin_turn(&mut self) {
-        self.prompts.turn_started();
+        self.prompts.running = true;
         self.reset_idle_deadline();
         self.io.send_update(SessionUpdate::StateUpdate(StateUpdate::Running(RunningStateUpdate::new())));
     }
 
     fn insert_prompt(&mut self, message_id: &MessageId) {
-        let Some(SubmittedPrompt { responder, event, echo }) = self.prompts.take_submitted(message_id) else { return };
-        self.persist_event(event);
+        let Some((replies, event, echo)) = self.prompts.insert(message_id) else { return };
+        self.persist_event(SessionEvent::User(event));
         self.io.send_update(SessionUpdate::UserMessage(echo));
-        responder.respond(PromptResponse::new(message_id.to_string()));
+        replies.finish(Ok(PromptResponse::new(message_id.to_string())));
     }
 
-    fn discard_prompt(&mut self, message_id: &MessageId) {
-        if let Some(prompt) = self.prompts.take_submitted(message_id) {
-            prompt.responder.respond_with_error(Error::request_cancelled());
-        }
+    fn inserted(&self, message_id: &MessageId) -> bool {
+        self.transcript.iter().any(
+            |event| matches!(event, SessionEvent::User(UserEvent::Message { message_id: id, .. }) if id == message_id),
+        )
     }
 
     async fn finish_turn(&mut self, reason: acp::StopReason) {
         info!("Turn completed, stop reason: {reason:?}");
-        self.prompts.turn_ended();
+        self.prompts.running = false;
         self.io.send_update(SessionUpdate::StateUpdate(StateUpdate::Idle(IdleStateUpdate::new().stop_reason(reason))));
         self.settle().await;
     }
