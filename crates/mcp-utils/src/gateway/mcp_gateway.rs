@@ -31,10 +31,13 @@ pub struct ServerSpec {
 pub struct ConnectedServer {
     client: McpClient,
     tools: Arc<[Tool]>,
+    shares_filesystem: bool,
 }
 
 #[derive(Debug, Clone)]
 pub struct ServerPrompt {
+    /// Whether paths declared by this server refer to the agent's filesystem.
+    pub shares_filesystem: bool,
     pub server: String,
     pub prompt: Prompt,
 }
@@ -73,7 +76,11 @@ impl McpGateway {
             match server.client.list_prompts().await {
                 Ok(prompts) => prompts
                     .into_iter()
-                    .map(|prompt| ServerPrompt { server: server.name().to_string(), prompt })
+                    .map(|prompt| ServerPrompt {
+                        shares_filesystem: server.shares_filesystem,
+                        server: server.name().to_string(),
+                        prompt,
+                    })
                     .collect(),
                 Err(error) => {
                     tracing::warn!(server = server.name(), %error, "Failed to list MCP prompts");
@@ -155,7 +162,7 @@ impl ConnectedServer {
         &self.client
     }
 
-    pub(super) fn new(client: McpClient, tools: Vec<Tool>) -> Self {
-        Self { client, tools: tools.into() }
+    pub(super) fn new(client: McpClient, tools: Vec<Tool>, shares_filesystem: bool) -> Self {
+        Self { client, tools: tools.into(), shares_filesystem }
     }
 }
