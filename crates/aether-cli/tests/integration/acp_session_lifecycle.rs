@@ -188,6 +188,7 @@ async fn resume_replays_persisted_transcript_over_the_server_connection() {
         assert!(
             matches!(&agent.content.value().unwrap()[0], ContentBlock::Text(text) if text.text == "prior assistant")
         );
+        assert!(matches!(harness.peer.next_session_notification().await.update, SessionUpdate::ReplayComplete(_)));
     })
     .await;
 }
@@ -214,7 +215,7 @@ async fn resume_restores_transcript_without_replay_and_replaces_active_session()
                     assert!(matches!(&message.content.value().unwrap()[0], ContentBlock::Text(text) if text.text == "next prompt"));
                     break;
                 }
-                SessionUpdate::AgentMessage(_) => panic!("plain resume replayed history"),
+                SessionUpdate::AgentMessage(_) | SessionUpdate::ReplayComplete(_) => panic!("plain resume replayed history"),
                 _ => {}
             }
         }

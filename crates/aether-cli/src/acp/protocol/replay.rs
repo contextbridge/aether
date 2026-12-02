@@ -49,6 +49,7 @@ pub(crate) fn replay_to_client(events: &[SessionEvent], io: &SessionIo) {
             SessionEvent::Control(_) => {}
         }
     }
+    io.send(foxfire_acp::client::replay_complete(io.session_id().clone()));
 }
 
 fn compaction_id(event: &SessionEvent) -> Option<&CompactionId> {
@@ -108,6 +109,7 @@ mod tests {
                 let SessionUpdate::AgentMessage(message) = second.update else { panic!("expected whole message") };
                 assert_eq!(message.message_id.0.as_ref(), "original");
                 assert!(matches!(&message.content.value().unwrap()[0], acp::ContentBlock::Text(text) if text.text == "reply"));
+                assert!(matches!(peer.next_session_notification().await.update, SessionUpdate::ReplayComplete(_)));
             }
         }).await;
     }
