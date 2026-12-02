@@ -21,5 +21,5 @@ pub use options::ClientOptions;
 pub use reqwest::header::HeaderMap;
 pub use task::TaskErrorReason;
 pub use tokio_util::sync::CancellationToken;
-pub use tool_call::{ToolCall, ToolCallError, ToolCallEvent, ToolCallOptions};
+pub use tool_call::{OriginToolCall, ToolCall, ToolCallError, ToolCallEvent, ToolCallOptions};
 pub use transport::{HttpAuth, Transport};

@@ -34,8 +34,14 @@ pub enum ToolCallEvent {
 pub struct ToolCallOptions {
     pub timeout: Option<Duration>,
     pub meta: Option<RequestMetaObject>,
+    pub origin: Option<OriginToolCall>,
     pub cancel: CancellationToken,
 }
+
+/// The agent tool call an outbound `tools/call` request serves. It rides in the request's extensions, so a transport
+/// can attribute the request without it reaching the wire.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OriginToolCall(pub String);
 
 #[derive(Debug, Error)]
 pub enum ToolCallError {
@@ -73,8 +79,8 @@ impl ToolCallOptions {
 
 impl ToolCall {
     pub(crate) fn new(client: McpClient, params: CallToolRequestParams, options: ToolCallOptions) -> Self {
-        let ToolCallOptions { timeout, meta, cancel } = options;
-        let events = stream_events(client.clone(), params, meta);
+        let ToolCallOptions { timeout, meta, origin, cancel } = options;
+        let events = stream_events(client.clone(), params, meta, origin);
         Self { events: Box::pin(bounded(client, events, timeout, cancel)) }
     }
 
@@ -184,12 +190,17 @@ fn stream_events(
     client: McpClient,
     mut params: CallToolRequestParams,
     meta: Option<RequestMetaObject>,
+    origin: Option<OriginToolCall>,
 ) -> impl Stream<Item = ToolCallEvent> + Send + 'static {
     stream! {
         let mut mrtr_state = MrtrState::new();
 
         loop {
-            let request = ClientRequest::CallToolRequest(Request::new(params.clone()));
+            let mut request = Request::new(params.clone());
+            if let Some(origin) = &origin {
+                request.extensions.insert(origin.clone());
+            }
+            let request = ClientRequest::CallToolRequest(request);
             let handle = match client.peer.send_cancellable_request(request, peer_request_options(meta.clone())).await {
                 Ok(handle) => handle,
                 Err(error) => {

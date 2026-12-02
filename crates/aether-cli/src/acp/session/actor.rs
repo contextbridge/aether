@@ -400,7 +400,13 @@ impl SessionActor {
 
         let spec = self.specs.get(target).ok_or_else(|| SessionError::AgentNotFound(target.display_name()))?;
         let usage_seed = last_session_usage(&self.transcript).cloned();
-        let client_servers = map_acp_mcp_servers(self.mcp_servers.clone(), &self.cwd, &self.client.subscribe());
+        let client_servers = map_acp_mcp_servers(
+            self.mcp_servers.clone(),
+            &self.cwd,
+            &self.client.subscribe(),
+            self.io.session_id(),
+        );
+
         let spawned =
             self.runtime_factory.spawn(spec, messages, usage_seed, client_servers, self.elicitation_tx.clone());
         let runtime = tokio::select! {
