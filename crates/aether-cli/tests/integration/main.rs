@@ -9,6 +9,7 @@ mod acp_prompt_lifecycle;
 mod acp_prompt_search;
 mod acp_remote;
 mod acp_session_lifecycle;
+mod acp_session_options;
 mod acp_slash_commands;
 mod acp_stdio;
 mod acp_sub_agents;

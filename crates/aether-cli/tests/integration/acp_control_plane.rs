@@ -23,6 +23,8 @@ async fn initialize_exposes_only_v2_nested_capabilities() {
         assert!(response.capabilities.auth.as_ref().is_some_and(|auth| auth.status.is_some()));
         assert!(response.auth_methods.iter().all(|method| method.description().is_none()));
         let session = response.capabilities.session.unwrap();
+        assert!(session.options.is_some());
+        assert!(session.prompt.as_ref().unwrap().skill.is_some());
         assert!(session.prompt.as_ref().unwrap().embedded_context.is_some());
         assert!(session.mcp.as_ref().unwrap().stdio.is_some());
         assert!(session.mcp.as_ref().unwrap().http.is_some());
@@ -42,19 +44,19 @@ async fn login_and_logout_publish_credential_and_config_state() {
         harness.oauth_store.save("unrelated-provider", json!({"token": "preserved"})).await.unwrap();
         assert!(!harness.oauth_store.contains("codex"));
         let codex = codex_label(&harness.initialize_response);
-        let status = harness.client_cx.send_request(acp::AuthStatusRequest::new()).block_task().await.unwrap();
+        let status = harness.request(acp::AuthStatusRequest::new()).await.unwrap();
         assert!(!signed_in(&status.accounts, &codex));
 
-        harness.client_cx.send_request(acp::LoginAuthRequest::new("codex")).block_task().await.unwrap();
+        harness.request(acp::LoginAuthRequest::new("codex")).await.unwrap();
         assert!(harness.oauth_store.contains("codex"));
         let update = harness.peer.next_auth_status_update().await;
         assert_eq!(update.state, acp::AuthState::Authenticated);
         assert!(signed_in(&update.accounts, &codex));
-        let status = harness.client_cx.send_request(acp::AuthStatusRequest::new()).block_task().await.unwrap();
+        let status = harness.request(acp::AuthStatusRequest::new()).await.unwrap();
         assert!(signed_in(&status.accounts, &codex));
         let logged_in = next_config(&mut harness, session.session_id()).await;
 
-        harness.client_cx.send_request(acp::LogoutAuthRequest::new()).block_task().await.unwrap();
+        harness.request(acp::LogoutAuthRequest::new()).await.unwrap();
         assert!(harness.oauth_store.load("codex").await.unwrap().is_none());
         assert!(harness.oauth_store.contains("unrelated-provider"));
         assert!(!signed_in(&harness.peer.next_auth_status_update().await.accounts, &codex));
@@ -69,9 +71,9 @@ async fn login_and_logout_publish_credential_and_config_state() {
                 .all(|option| option.get("configId").is_some() && option.get("id").is_none())
         );
 
-        harness.client_cx.send_request(acp::LogoutAuthRequest::new()).block_task().await.unwrap();
+        harness.request(acp::LogoutAuthRequest::new()).await.unwrap();
         assert!(!harness.oauth_store.contains("codex"), "logout is idempotent");
-        assert!(harness.client_cx.send_request(acp::LoginAuthRequest::new("unknown")).block_task().await.is_err());
+        assert!(harness.request(acp::LoginAuthRequest::new("unknown")).await.is_err());
     })
     .await;
 }
@@ -125,14 +127,14 @@ async fn resume_accepts_empty_or_omitted_lists_and_rejects_unknown_cursors() {
             json!({"sessionId": "saved", "cwd": "/tmp", "additionalDirectories": [], "mcpServers": []}),
         ] {
             let request: acp::ResumeSessionRequest = serde_json::from_value(wire).unwrap();
-            harness.client_cx.send_request(request).block_task().await.unwrap();
-            harness.client_cx.send_request(acp::CloseSessionRequest::new("saved")).block_task().await.unwrap();
+            harness.request(request).await.unwrap();
+            harness.request(acp::CloseSessionRequest::new("saved")).await.unwrap();
         }
         let request: acp::ResumeSessionRequest = serde_json::from_value(
             json!({"sessionId": "saved", "cwd": "/tmp", "replayFrom": {"type": "future_cursor"}}),
         )
         .unwrap();
-        assert!(harness.client_cx.send_request(request).block_task().await.is_err());
+        assert!(harness.request(request).await.is_err());
     })
     .await;
 }
@@ -172,13 +174,8 @@ async fn set_title_renames_a_stored_session_in_the_session_list() {
         harness.append_stored_session("saved", "2026-05-01T00:00:00Z");
         harness.append_stored_prompt("saved", "first prompt");
 
-        let response = harness
-            .client_cx
-            .send_request(acp::SetSessionTitleRequest::new("saved", "  Release notes  "))
-            .block_task()
-            .await
-            .unwrap();
-        let listed = harness.client_cx.send_request(acp::ListSessionsRequest::new()).block_task().await.unwrap();
+        let response = harness.request(acp::SetSessionTitleRequest::new("saved", "  Release notes  ")).await.unwrap();
+        let listed = harness.request(acp::ListSessionsRequest::new()).await.unwrap();
 
         assert_eq!(response.title, "Release notes");
         assert_eq!(listed.sessions[0].title.as_deref(), Some("Release notes"));
@@ -191,9 +188,8 @@ async fn set_title_rejects_blank_titles_and_unknown_sessions() {
     AcpTestHarness::run(|harness| async move {
         harness.append_stored_session("saved", "2026-05-01T00:00:00Z");
 
-        let blank = harness.client_cx.send_request(acp::SetSessionTitleRequest::new("saved", " ")).block_task().await;
-        let unknown =
-            harness.client_cx.send_request(acp::SetSessionTitleRequest::new("missing", "Title")).block_task().await;
+        let blank = harness.request(acp::SetSessionTitleRequest::new("saved", " ")).await;
+        let unknown = harness.request(acp::SetSessionTitleRequest::new("missing", "Title")).await;
 
         assert_eq!(blank.unwrap_err().code, acp::ErrorCode::InvalidParams);
         assert_eq!(unknown.unwrap_err().code, acp::ErrorCode::ResourceNotFound);

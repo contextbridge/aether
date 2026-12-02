@@ -155,7 +155,12 @@ impl ServerHandler for DeferredToolsMcp {
             return Err(ErrorData::invalid_params(message, None));
         }
 
-        let options = ToolCallOptions { timeout: Some(CALL_TIMEOUT), meta: request.meta, cancel: context.ct.clone() };
+        let options = ToolCallOptions {
+            timeout: Some(CALL_TIMEOUT),
+            meta: request.meta,
+            origin: None,
+            cancel: context.ct.clone(),
+        };
         let args = request.arguments.unwrap_or_default();
         let Some(call) = self.catalog.call(Tier::Deferred, name, args, options) else {
             return Err(ErrorData::invalid_params(format!("Tool not found: {name}"), None));

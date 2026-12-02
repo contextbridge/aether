@@ -1,16 +1,16 @@
 use agent_client_protocol::util::MatchDispatchFrom;
 use agent_client_protocol::v2::schema::{
-    McpRequestId, McpServer, McpServerAcp, McpServerAcpId, MessageMcpNotification, MessageMcpRequest,
-    MessageMcpResponse,
+    ClientCapabilities, McpRequestId, McpServer, McpServerAcp, McpServerAcpId, MessageMcpNotification,
+    MessageMcpRequest, MessageMcpResponse, SessionId, ToolCallId,
 };
 use agent_client_protocol::{
     Client, ConnectionTo, Dispatch, DynamicHandlerGuard, Error, HandleDispatchFrom, Handled, RequestCancellationHandle,
 };
-use mcp_utils::client::Transport;
+use mcp_utils::client::{OriginToolCall, Transport};
 use rmcp::RoleClient;
 use rmcp::model::{
-    ClientJsonRpcMessage, ClientNotification, ClientRequest, ErrorCode, ErrorData, JsonObject, JsonRpcMessage,
-    JsonRpcRequest, RequestId, ServerJsonRpcMessage,
+    ClientJsonRpcMessage, ClientNotification, ClientRequest, ErrorCode, ErrorData, GetExtensions, JsonObject,
+    JsonRpcMessage, JsonRpcRequest, RequestId, ServerJsonRpcMessage,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -22,19 +22,24 @@ pub(crate) type AttachedClient = watch::Receiver<Option<ClientLink>>;
 #[derive(Clone)]
 pub(crate) struct ClientLink {
     cx: ConnectionTo<Client>,
-    servers: HashMap<String, McpServerAcpId>,
+    pub(crate) servers: Vec<McpServer>,
+    pub(crate) skill_commands: bool,
+}
+
+pub(crate) fn invokes_skills(capabilities: &ClientCapabilities) -> bool {
+    capabilities.session.as_ref().and_then(|s| s.commands.as_ref()).is_some_and(|c| c.skill.is_some())
 }
 
 impl ClientLink {
-    pub(crate) fn new(cx: ConnectionTo<Client>, servers: &[McpServer]) -> Self {
-        let servers = servers
-            .iter()
-            .filter_map(|server| match server {
-                McpServer::Acp(server) => Some((server.name.clone(), server.server_id.clone())),
-                _ => None,
-            })
-            .collect();
-        Self { cx, servers }
+    pub(crate) fn new(cx: ConnectionTo<Client>, servers: Vec<McpServer>, skill_commands: bool) -> Self {
+        Self { cx, servers, skill_commands }
+    }
+
+    fn server_id(&self, name: &str) -> Option<&McpServerAcpId> {
+        self.servers.iter().rev().find_map(|s| match s {
+            McpServer::Acp(s) if s.name == name => Some(&s.server_id),
+            _ => None,
+        })
     }
 
     pub(crate) fn cx(&self) -> &ConnectionTo<Client> {
@@ -42,17 +47,18 @@ impl ClientLink {
     }
 
     pub(crate) fn hosts(&self, server: &McpServerAcp) -> bool {
-        self.servers.get(&server.name) == Some(&server.server_id)
+        self.server_id(&server.name) == Some(&server.server_id)
     }
 }
 
-pub(crate) fn client_mcp_transport(client: AttachedClient, name: String) -> Transport {
-    Transport::custom(move || AcpTransport::open(client.borrow().as_ref()?, &name))
+pub(crate) fn client_mcp_transport(client: AttachedClient, name: String, session_id: SessionId) -> Transport {
+    Transport::custom(move || AcpTransport::open(client.borrow().as_ref()?, &name, session_id.clone()))
 }
 
 struct AcpTransport {
     cx: ConnectionTo<Client>,
     server: McpServerAcpId,
+    session_id: SessionId,
     ids: WireIds,
     in_flight: HashMap<RequestId, RequestCancellationHandle>,
     inbox: mpsc::UnboundedSender<Inbound>,
@@ -66,8 +72,8 @@ enum Inbound {
 }
 
 impl AcpTransport {
-    fn open(client: &ClientLink, name: &str) -> Option<Self> {
-        let server = client.servers.get(name)?.clone();
+    fn open(client: &ClientLink, name: &str, session_id: SessionId) -> Option<Self> {
+        let server = client.server_id(name)?.clone();
         let ids = WireIds(Uuid::new_v4());
         let (inbox, incoming) = mpsc::unbounded_channel();
         let notifications = Notifications { server: server.clone(), ids, inbox: inbox.clone() };
@@ -79,6 +85,7 @@ impl AcpTransport {
         Some(Self {
             cx: client.cx.clone(),
             server,
+            session_id,
             ids,
             in_flight: HashMap::new(),
             inbox,
@@ -93,7 +100,10 @@ impl AcpTransport {
     ) -> Result<impl Future<Output = Result<(), Error>> + Send + use<>, Error> {
         let id = request.id;
         let wire = self.ids.wire(&id);
-        let outgoing = self.cx.prepare_request(request_to_wire(self.server.clone(), wire.clone(), &request.request)?);
+        let message = request_to_wire(self.server.clone(), wire.clone(), &request.request)?
+            .session_id(self.session_id.clone())
+            .tool_call_id(origin_tool_call(&request.request));
+        let outgoing = self.cx.prepare_request(message);
         self.in_flight.insert(id.clone(), outgoing.cancellation_handle());
         let inbox = self.inbox.clone();
         let response = outgoing.block_task();
@@ -214,6 +224,11 @@ fn request_to_wire(
     let mut body = serde_json::to_value(request)?;
     let params: Option<JsonObject> = serde_json::from_value(body["params"].take())?;
     Ok(MessageMcpRequest::new(server, wire, request.method()).params(params))
+}
+
+fn origin_tool_call(request: &ClientRequest) -> Option<ToolCallId> {
+    let ClientRequest::CallToolRequest(call) = request else { return None };
+    call.extensions().get::<OriginToolCall>().map(|OriginToolCall(id)| ToolCallId::new(id.as_str()))
 }
 
 fn response_from_wire(

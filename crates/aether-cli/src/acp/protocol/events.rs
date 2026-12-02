@@ -10,30 +10,86 @@ use agent_client_protocol::v2::schema::{
     RunningStateUpdate, SessionUpdate, StateUpdate, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolKind,
     UsageUpdate,
 };
-use foxfire_acp::aether::{AetherMeta, ContextClearedParams, SubAgentMeta};
+use foxfire_acp::aether::ContextClearedParams;
 use foxfire_acp::display_meta::{PlanMetaStatus, ToolResultMeta};
 use llm::{ToolCallError, ToolCallRequest, ToolCallResult};
+use std::collections::HashMap;
 
 const SUB_AGENT_TASK_MESSAGE_ID: &str = "task";
 
-/// Sends updates in delivery order.
-pub(crate) fn project_agent_event(msg: &AgentEvent, mode: NotificationMode, io: &SessionIo) {
-    if let Some(update) = map_agent_event_to_notification(msg, mode) {
-        io.send_update(update);
-    }
-    if let AgentEvent::Tool(ToolEvent::Result { result_meta, .. }) = msg
-        && let Some(update) = try_extract_plan_notification(result_meta.as_ref())
-    {
-        io.send_update(update);
-    }
-    match (msg, mode) {
-        (AgentEvent::Tool(ToolEvent::SubAgentProgress { request, payload }), _) => {
-            project_sub_agent_event(request, payload, mode, io);
+/// Retains child links when subsequent tool content snapshots replace the streamed reference.
+#[derive(Default)]
+pub(crate) struct EventProjection {
+    children: HashMap<(acp::SessionId, acp::ToolCallId), Vec<acp::SessionId>>,
+}
+
+impl EventProjection {
+    /// Sends updates in delivery order.
+    pub(crate) fn project(&mut self, msg: &AgentEvent, mode: NotificationMode, io: &SessionIo) {
+        if let Some(mut update) = map_agent_event_to_notification(msg, mode) {
+            if let SessionUpdate::ToolCallUpdate(tool) = &mut update
+                && let MaybeUndefined::Value(content) = &mut tool.content
+                && let Some(children) = self.children.get(&(io.session_id().clone(), tool.tool_call_id.clone()))
+            {
+                content.extend(children.iter().cloned().map(|id| acp::SessionReference::new(id).into()));
+            }
+            io.send_update(update);
         }
-        (AgentEvent::Context(ContextEvent::Cleared), NotificationMode::Live) => {
-            io.send(ContextClearedParams { session_id: io.session_id().clone() });
+        if let AgentEvent::Tool(ToolEvent::Result { result_meta, .. }) = msg
+            && let Some(update) = try_extract_plan_notification(result_meta.as_ref())
+        {
+            io.send_update(update);
         }
-        _ => {}
+        match (msg, mode) {
+            (AgentEvent::Tool(ToolEvent::SubAgentProgress { request, payload }), _) => {
+                self.project_sub_agent_event(request, payload, mode, io);
+            }
+            (AgentEvent::Context(ContextEvent::Cleared), NotificationMode::Live) => {
+                io.send(ContextClearedParams { session_id: io.session_id().clone() });
+            }
+            _ => {}
+        }
+    }
+
+    fn project_sub_agent_event(
+        &mut self,
+        request: &ToolCallRequest,
+        payload: &SubAgentProgressPayload,
+        mode: NotificationMode,
+        parent: &SessionIo,
+    ) {
+        let child = parent.for_session(payload.session_id.as_str().into());
+        match &payload.event {
+            AgentEvent::Turn(TurnEvent::Started { content }) => {
+                let cancellable = acp::SubagentSessionCapabilities::new().cancel(acp::SessionCancelCapabilities::new());
+                let announcement = match mode {
+                    NotificationMode::Live => sub_agent_announcement(payload).capabilities(cancellable),
+                    NotificationMode::Replay => sub_agent_announcement(payload),
+                };
+                report_sub_agent_state(announcement, StateUpdate::Running(RunningStateUpdate::new()), parent, &child);
+                let children =
+                    self.children.entry((parent.session_id().clone(), request.id.as_str().into())).or_default();
+                if !children.contains(child.session_id()) {
+                    children.push(child.session_id().clone());
+                    parent.send_update(SessionUpdate::ToolCallContentChunk(acp::ToolCallContentChunk::new(
+                        request.id.clone(),
+                        acp::SessionReference::new(child.session_id().clone()),
+                    )));
+                }
+                child.send_update(SessionUpdate::SessionMessage(
+                    acp::SessionMessage::new(SUB_AGENT_TASK_MESSAGE_ID)
+                        .sender_session_id(parent.session_id().clone())
+                        .recipient_session_id(child.session_id().clone())
+                        .content(content.iter().map(map_user_content_block).collect::<Vec<_>>()),
+                ));
+            }
+            AgentEvent::Turn(TurnEvent::Ended { outcome }) => {
+                self.project(&payload.event, mode, &child);
+                let idle = StateUpdate::Idle(IdleStateUpdate::new().stop_reason(stop_reason(outcome)));
+                report_sub_agent_state(sub_agent_announcement(payload), idle, parent, &child);
+            }
+            event => self.project(event, mode, &child),
+        }
     }
 }
 
@@ -125,26 +181,27 @@ pub(crate) fn map_agent_event_to_notification(msg: &AgentEvent, mode: Notificati
         }
 
         AgentEvent::Context(ContextEvent::CompactionStarted { compaction_id, .. }) => {
-            Some(SessionUpdate::CompactionUpdate(acp::CompactionUpdate::new(
-                compaction_id.as_str(),
-                acp::CompactionStatus::InProgress,
-            )))
+            Some(SessionUpdate::CompactionUpdate(
+                acp::CompactionUpdate::new(compaction_id.as_str()).status(acp::CompactionStatus::InProgress),
+            ))
         }
         AgentEvent::Context(ContextEvent::CompactionResult { compaction_id, summary, .. }) => {
             Some(SessionUpdate::CompactionUpdate(
-                acp::CompactionUpdate::new(compaction_id.as_str(), acp::CompactionStatus::Completed)
+                acp::CompactionUpdate::new(compaction_id.as_str())
+                    .status(acp::CompactionStatus::Completed)
                     .summary(vec![ContentBlock::from(summary.clone())]),
             ))
         }
         AgentEvent::Context(ContextEvent::CompactionEnded { compaction_id, outcome }) => match outcome {
             CompactionOutcome::Completed => None,
             CompactionOutcome::Failed { error } => Some(SessionUpdate::CompactionUpdate(
-                acp::CompactionUpdate::new(compaction_id.as_str(), acp::CompactionStatus::Failed).error(error.clone()),
+                acp::CompactionUpdate::new(compaction_id.as_str())
+                    .status(acp::CompactionStatus::Failed)
+                    .error(error.clone()),
             )),
-            CompactionOutcome::Cancelled => Some(SessionUpdate::CompactionUpdate(acp::CompactionUpdate::new(
-                compaction_id.as_str(),
-                acp::CompactionStatus::Cancelled,
-            ))),
+            CompactionOutcome::Cancelled => Some(SessionUpdate::CompactionUpdate(
+                acp::CompactionUpdate::new(compaction_id.as_str()).status(acp::CompactionStatus::Cancelled),
+            )),
         },
         AgentEvent::Turn(TurnEvent::Ended { outcome: TurnOutcome::Failed { message_id, error } }) => {
             Some(SessionUpdate::AgentMessage(
@@ -315,41 +372,8 @@ fn tool_display_meta(value: &str) -> serde_json::Map<String, serde_json::Value> 
     serde_json::Map::from_iter([("display_value".to_string(), value)])
 }
 
-fn project_sub_agent_event(
-    request: &ToolCallRequest,
-    payload: &SubAgentProgressPayload,
-    mode: NotificationMode,
-    parent: &SessionIo,
-) {
-    let child = parent.for_session(payload.session_id.as_str().into());
-    match &payload.event {
-        AgentEvent::Turn(TurnEvent::Started { content }) => {
-            let cancellable = acp::SubagentSessionCapabilities::new().cancel(acp::SessionCancelCapabilities::new());
-            let announcement = match mode {
-                NotificationMode::Live => sub_agent_announcement(request, payload).capabilities(cancellable),
-                NotificationMode::Replay => sub_agent_announcement(request, payload),
-            };
-            report_sub_agent_state(announcement, StateUpdate::Running(RunningStateUpdate::new()), parent, &child);
-            child.send_update(SessionUpdate::SessionMessage(
-                acp::SessionMessage::new(SUB_AGENT_TASK_MESSAGE_ID)
-                    .sender_session_id(parent.session_id().clone())
-                    .recipient_session_id(child.session_id().clone())
-                    .content(content.iter().map(map_user_content_block).collect::<Vec<_>>()),
-            ));
-        }
-        AgentEvent::Turn(TurnEvent::Ended { outcome }) => {
-            project_agent_event(&payload.event, mode, &child);
-            let idle = StateUpdate::Idle(IdleStateUpdate::new().stop_reason(stop_reason(outcome)));
-            report_sub_agent_state(sub_agent_announcement(request, payload), idle, parent, &child);
-        }
-        event => project_agent_event(event, mode, &child),
-    }
-}
-
-fn sub_agent_announcement(request: &ToolCallRequest, payload: &SubAgentProgressPayload) -> acp::SubagentUpdate {
-    acp::SubagentUpdate::new(payload.session_id.as_str())
-        .title(payload.agent_name.clone())
-        .meta(SubAgentMeta::new(request.id.clone()).to_meta())
+fn sub_agent_announcement(payload: &SubAgentProgressPayload) -> acp::SubagentUpdate {
+    acp::SubagentUpdate::new(payload.session_id.as_str()).title(payload.agent_name.clone())
 }
 
 fn report_sub_agent_state(
@@ -391,9 +415,11 @@ mod tests {
                 );
                 let pair = foxfire_acp::testing::connect_pair(agent, client).await;
                 pair.client.send_request(foxfire_acp::testing::initialize_request()).block_task().await.unwrap();
-                let io = SessionIo::new(Some(pair.agent), &[], "session".into()).0;
+                let link = crate::acp::protocol::mcp_transport::ClientLink::new(pair.agent, Vec::new(), false);
+                let io = SessionIo::new(Some(link), "session".into()).0;
+                let mut projection = EventProjection::default();
                 for event in events {
-                    project_agent_event(event, NotificationMode::Live, &io);
+                    projection.project(event, NotificationMode::Live, &io);
                 }
                 rx.recv().await.unwrap()
             }),

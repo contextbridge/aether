@@ -4,18 +4,45 @@ use agent_client_protocol::v2::schema::{
     CancelSessionNotification, McpServer as Declaration, McpServerAcp, ResumeSessionRequest, SessionId, SessionUpdate,
     StateUpdate, StopReason, ToolCallStatus,
 };
-use agent_client_protocol::{Agent, V2, v2};
-use agent_client_protocol_rmcp::rmcp_3::McpServerExt;
+use agent_client_protocol::{Agent, RunWithConnectionTo, V2, v2};
+use agent_client_protocol_rmcp::rmcp_3::{McpServerExt, tool_fn};
 use foxfire_acp::mcp_status::McpServerStatus;
 use llm::testing::{FakeLlmProvider, llm_response};
 use mcp_utils::testing::{FakeMcpServer, FakeTool, FakeToolResponse, Gate};
+use std::sync::{Arc, Mutex};
+
+#[tokio::test(flavor = "current_thread")]
+async fn remote_calls_name_the_session_and_tool_call_they_serve() {
+    AcpTestHarness::run(|mut harness| async move {
+        let attributions = Arc::new(Mutex::new(Vec::new()));
+        let recorded = attributions.clone();
+        let server = McpServer::builder("client")
+            .tool_fn(
+                "probe",
+                "Records who called it",
+                async move |_: serde_json::Map<String, serde_json::Value>, cx| {
+                    let session = cx.session_id().map(|id| id.0.to_string());
+                    recorded.lock().unwrap().push((session, cx.tool_call_id().map(|id| id.0.to_string())));
+                    Ok("done".to_string())
+                },
+                tool_fn!(),
+            )
+            .build();
+        let id = open(&harness, server, 1).await;
+        call_probe(&mut harness, &id).await;
+        let expected = (Some(id.0.to_string()), Some("probe-call".to_string()));
+        assert_eq!(*attributions.lock().unwrap(), [expected]);
+        harness.shutdown().await;
+    })
+    .await;
+}
 
 #[tokio::test(flavor = "current_thread")]
 async fn cancelling_the_turn_drops_the_remote_call() {
     AcpTestHarness::run(|mut harness| async move {
         let gate = Gate::new();
         let server = probe_server(FakeToolResponse::text("never returned").gated(gate.clone()));
-        let id = open(&harness, server, 1).await;
+        let id = open(&harness, host(server), 1).await;
         harness.prompt(&id, "try the tool").await.unwrap();
         gate.reached().await;
         harness.client_cx.send_notification(CancelSessionNotification::new(id.clone())).unwrap();
@@ -31,7 +58,7 @@ async fn resume_rediscovers_and_subscribes_to_the_replacement_server() {
     AcpTestHarness::run(|mut harness| async move {
         let original = probe_server(FakeToolResponse::text("first"));
         let replacement = probe_server(FakeToolResponse::text("second")).with_tool(FakeTool::new("extra"));
-        let id = open(&harness, original.clone(), 2).await;
+        let id = open(&harness, host(original.clone()), 2).await;
         call_probe(&mut harness, &id).await;
         harness.disconnect().await;
         harness.reconnect().await;
@@ -119,11 +146,15 @@ async fn call_probe(harness: &mut AcpTestHarness, id: &SessionId) {
     ));
 }
 
-async fn open(harness: &AcpTestHarness, server: FakeMcpServer, turns: usize) -> SessionId {
+async fn open(
+    harness: &AcpTestHarness,
+    server: McpServer<Agent, impl RunWithConnectionTo<Agent> + 'static>,
+    turns: usize,
+) -> SessionId {
     harness.script_llm(probe_turns(turns));
     client(harness)
         .build_session("/tmp")
-        .with_mcp_server(host(server))
+        .with_mcp_server(server)
         .unwrap()
         .start_session()
         .block_task()

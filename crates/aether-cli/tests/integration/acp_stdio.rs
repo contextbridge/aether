@@ -85,6 +85,34 @@ fn an_agent_with_an_open_session_exits_once_its_client_hangs_up() -> TestResult 
     Ok(())
 }
 
+#[test]
+fn empty_replay_is_delimited_before_the_resume_response() -> TestResult {
+    let home = tempfile::tempdir()?;
+    let mut agent = acp_builder(home.path()).env("AETHER_HOME", home.path()).env("HOME", home.path()).spawn()?;
+    agent.initialize()?;
+    let session = agent.request("session/new", &json!({"cwd":home.path()}))?;
+    for (id, replay) in [(3, true), (4, false)] {
+        let mut params = json!({"sessionId":session["sessionId"], "cwd":home.path()});
+        if replay {
+            params["replayFrom"] = json!({"type":"start"});
+        }
+        agent.send(&json!({"jsonrpc":"2.0", "id":id, "method":"session/resume", "params":params}))?;
+        let mut markers = 0;
+        loop {
+            let msg = agent.read_message()?;
+            if msg["id"] == id {
+                assert!(msg["result"].is_object(), "{msg}");
+                break;
+            }
+            if msg["params"]["update"]["sessionUpdate"] == "replay_complete" {
+                markers += 1;
+            }
+        }
+        assert_eq!(markers, usize::from(replay));
+    }
+    Ok(())
+}
+
 fn acp_builder(log_dir: &Path) -> AcpProcessBuilder {
     AcpProcess::builder().log_dir(log_dir).settings_json(SETTINGS)
 }

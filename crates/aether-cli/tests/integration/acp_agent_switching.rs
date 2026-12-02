@@ -211,21 +211,13 @@ async fn close_interrupts_runtime_startup_during_mode_switch() {
     AcpTestHarness::run(|harness| async move {
         let fake = harness.insert_agent_switching_session().await;
         let mut pending = harness.pause_next_runtime();
-        let switching = harness
-            .client_cx
-            .send_request(SetSessionConfigOptionRequest::new(
-                fake.session_id().clone(),
-                ConfigOptionId::Mode.as_str(),
-                "Coder",
-            ))
-            .block_task();
+        let switching = harness.request(SetSessionConfigOptionRequest::new(
+            fake.session_id().clone(),
+            ConfigOptionId::Mode.as_str(),
+            "Coder",
+        ));
         pending.wait_until_started().await;
-        harness
-            .client_cx
-            .send_request(CloseSessionRequest::new(fake.session_id().clone()))
-            .block_task()
-            .await
-            .expect("close interrupts startup");
+        harness.request(CloseSessionRequest::new(fake.session_id().clone())).await.expect("close interrupts startup");
         assert!(switching.await.is_err());
         assert_eq!(harness.live_runtime_count(), 0);
     })
@@ -242,13 +234,7 @@ async fn select_planner(harness: &AcpTestHarness, fake: &FakeAgentSwitchingSessi
 
 async fn select_mode(harness: &AcpTestHarness, fake: &FakeAgentSwitchingSession, mode: &str) {
     harness
-        .client_cx
-        .send_request(SetSessionConfigOptionRequest::new(
-            fake.session_id().clone(),
-            ConfigOptionId::Mode.as_str(),
-            mode,
-        ))
-        .block_task()
+        .request(SetSessionConfigOptionRequest::new(fake.session_id().clone(), ConfigOptionId::Mode.as_str(), mode))
         .await
         .expect("mode selection succeeds");
 }

@@ -14,6 +14,7 @@ use std::pin::Pin;
 use tokio::sync::mpsc;
 
 pub(crate) struct AgentRuntime {
+    pub(crate) model: String,
     runtime: Runtime,
     mcp_changes: McpChanges,
 }
@@ -21,9 +22,9 @@ pub(crate) struct AgentRuntime {
 pub(crate) type McpChanges = Pin<Box<dyn Stream<Item = ()> + Send + Sync>>;
 
 impl AgentRuntime {
-    pub(crate) fn new(runtime: Runtime) -> Self {
+    pub(crate) fn new(runtime: Runtime, model: String) -> Self {
         let mcp_changes = Box::pin(runtime.mcp.changes());
-        Self { runtime, mcp_changes }
+        Self { model, runtime, mcp_changes }
     }
 
     pub(crate) fn events(&mut self) -> (&mut mpsc::Receiver<AgentEvent>, &mut McpChanges) {
@@ -92,6 +93,6 @@ impl RuntimeFactory for ProductionRuntimeFactory {
             .resume_usage(usage_seed)
             .build(initial_messages)
             .await?;
-        Ok(AgentRuntime::new(runtime))
+        Ok(AgentRuntime::new(runtime, spec.model.clone()))
     }
 }

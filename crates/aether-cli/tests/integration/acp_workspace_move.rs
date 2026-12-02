@@ -48,8 +48,7 @@ async fn workspace_move_to_new_sibling_clones_changes_and_resets_source() {
         assert_eq!(fs::read_to_string(clone.join("untracked.txt")).unwrap(), "new file\n");
         assert!(git(&repo, &["status", "--porcelain"]).is_empty(), "source should be clean after move");
 
-        let sessions =
-            harness.client_cx.send_request(ListSessionsRequest::new()).block_task().await.expect("list sessions");
+        let sessions = harness.request(ListSessionsRequest::new()).await.expect("list sessions");
         let session = sessions.sessions.iter().find(|s| s.session_id.0.as_ref() == "s1").expect("session exists");
         assert_eq!(session.cwd.0, response.new_cwd);
     })
@@ -204,20 +203,13 @@ async fn live_workspace_move_stops_old_actor_and_allows_restore_in_new_cwd() {
         let tmp = tempfile::tempdir().unwrap();
         let repo = init_repo(tmp.path(), "repo");
         harness.append_stored_session_in("live", "2026-05-01T00:00:00Z", &repo);
-        harness
-            .client_cx
-            .send_request(ResumeSessionRequest::new("live", AbsolutePath::new(repo)))
-            .block_task()
-            .await
-            .expect("restore source");
+        harness.request(ResumeSessionRequest::new("live", AbsolutePath::new(repo))).await.expect("restore source");
         let moved = move_workspace(&harness, "live", WorkspaceMoveTarget::New { name: "moved".into() })
             .await
             .expect("move live workspace");
         assert!(harness.prompt(&"live".into(), "old actor").await.is_err(), "move must remove the old actor");
         harness
-            .client_cx
-            .send_request(ResumeSessionRequest::new("live", AbsolutePath::new(moved.new_cwd)))
-            .block_task()
+            .request(ResumeSessionRequest::new("live", AbsolutePath::new(moved.new_cwd)))
             .await
             .expect("restore moved session");
         harness.prompt(&"live".into(), "new workspace").await.expect("prompt restored actor");
@@ -235,12 +227,7 @@ async fn live_workspace_move_keeps_every_event_persisted_before_the_move() {
         let repo = init_repo(tmp.path(), "repo");
         let live = "live".into();
         harness.append_stored_session_in("live", "2026-05-01T00:00:00Z", &repo);
-        harness
-            .client_cx
-            .send_request(ResumeSessionRequest::new("live", AbsolutePath::new(repo)))
-            .block_task()
-            .await
-            .expect("restore source");
+        harness.request(ResumeSessionRequest::new("live", AbsolutePath::new(repo))).await.expect("restore source");
         harness.prompt(&live, "before the move").await.expect("prompt accepted");
         harness.expect_idle(&live, StopReason::EndTurn).await;
         let persisted = harness.stored_events(&live);
@@ -281,12 +268,7 @@ async fn failed_and_unrelated_moves_preserve_live_actor() {
 }
 
 async fn list(harness: &AcpTestHarness, session_id: &str) -> WorkspaceListResponse {
-    harness
-        .client_cx
-        .send_request(WorkspaceListParams { session_id: session_id.to_string() })
-        .block_task()
-        .await
-        .expect("workspace list succeeds")
+    harness.request(WorkspaceListParams { session_id: session_id.to_string() }).await.expect("workspace list succeeds")
 }
 
 async fn move_workspace(
@@ -294,9 +276,5 @@ async fn move_workspace(
     session_id: &str,
     target: WorkspaceMoveTarget,
 ) -> Result<WorkspaceMoveResponse, agent_client_protocol::Error> {
-    harness
-        .client_cx
-        .send_request(WorkspaceMoveParams { session_id: session_id.to_string(), target })
-        .block_task()
-        .await
+    harness.request(WorkspaceMoveParams { session_id: session_id.to_string(), target }).await
 }

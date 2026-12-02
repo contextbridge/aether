@@ -1,41 +1,43 @@
 use aether_core::mcp::McpCatalog;
+use agent_client_protocol::Error;
 use llm::ContentBlock as MessageContent;
 use mcp_utils::gateway::{GatewayError, ServerPrompt};
 use mcp_utils::model::{ContentBlock, GetPromptResult};
+use mcp_utils::prompt_skill::declared_skill_path;
 use std::collections::HashSet;
 use thiserror::Error;
-use tracing::{debug, error, info};
+use tracing::{debug, error};
 
-pub(crate) async fn expand_slash_command_in_content(
+pub(crate) async fn expand_prompt(
     mcp: &McpCatalog,
+    skill: Option<&str>,
     mut content: Vec<MessageContent>,
-) -> Vec<MessageContent> {
-    if let Some(MessageContent::Text { text }) = content.first() {
-        let expanded = expand_slash_command_text(mcp, text.clone()).await;
-        content[0] = MessageContent::text(expanded);
+) -> Result<Vec<MessageContent>, Error> {
+    if let Some(name) = skill {
+        let args = MessageContent::join_text(&content);
+        let expanded = invoke(mcp, name, args.trim(), true).await.map_err(|error| match error {
+            SlashCommandError::NotFound(_) => Error::invalid_params().data(format!("unknown skill '{name}'")),
+            error => {
+                error!(%error, name, "Failed to expand skill");
+                Error::internal_error()
+            }
+        })?;
+        content.insert(0, MessageContent::text(expanded));
+    } else if let Some(MessageContent::Text { text }) = content.first_mut() {
+        *text = expand_slash_command_text(mcp, std::mem::take(text)).await;
     }
-    content
+    Ok(content)
 }
 
 pub(crate) async fn expand_slash_command_text(mcp: &McpCatalog, text: String) -> String {
-    let Some((command_name, args_text)) = parse_slash_command(&text) else {
-        return text;
-    };
-
-    match expand_slash_command(mcp, command_name, args_text).await {
-        Ok(expanded) => {
-            info!("Expanded slash command -> {} chars", expanded.len());
-            expanded
+    let Some((name, args)) = parse_slash_command(&text) else { return text };
+    invoke(mcp, name, args, false).await.unwrap_or_else(|error| {
+        match error {
+            SlashCommandError::NotFound(name) => debug!(name, "Passing an unknown slash command through unexpanded"),
+            error => error!(%error, "Failed to expand slash command"),
         }
-        Err(SlashCommandError::NotFound(command)) => {
-            debug!(command, "Passing an unknown slash command through unexpanded");
-            text
-        }
-        Err(error) => {
-            error!("Failed to expand slash command: {error}");
-            text
-        }
-    }
+        text
+    })
 }
 
 pub(crate) async fn prompt_commands(mcp: &McpCatalog) -> Vec<ServerPrompt> {
@@ -60,15 +62,17 @@ fn parse_slash_command(text: &str) -> Option<(&str, &str)> {
     Some(command.split_once(char::is_whitespace).map_or((command, ""), |(name, args)| (name, args.trim())))
 }
 
-async fn expand_slash_command(
+async fn invoke(
     mcp: &McpCatalog,
     command_name: &str,
     args_text: &str,
+    skill: bool,
 ) -> Result<String, SlashCommandError> {
     let command = prompt_commands(mcp)
         .await
         .into_iter()
         .find(|listed| listed.prompt.name == command_name)
+        .filter(|listed| !skill || declared_skill_path(&listed.prompt).is_some())
         .ok_or_else(|| SlashCommandError::NotFound(command_name.to_string()))?;
     let arguments = parse_slash_command_arguments(args_text);
     let prompt_result = mcp.get_prompt(&command.server, &command.prompt.name, arguments).await?;

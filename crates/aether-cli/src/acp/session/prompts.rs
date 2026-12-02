@@ -1,106 +1,106 @@
-use super::actor::ClientConnection;
 use crate::acp::protocol::content::map_user_message;
-use aether_sessions::model::{SessionEvent, UserEvent};
-use agent_client_protocol::Error;
+use aether_sessions::model::UserEvent;
 use agent_client_protocol::v2::schema as acp;
+use agent_client_protocol::{Error, Responder};
 use futures::future::BoxFuture;
 use futures::stream::FuturesOrdered;
 use futures::{FutureExt, StreamExt};
 use llm::{ContentBlock, MessageId};
 use std::collections::HashMap;
+use uuid::Uuid;
 
 #[derive(Default)]
 pub(crate) struct PromptQueue {
-    running: bool,
-    expansions: FuturesOrdered<BoxFuture<'static, (MessageId, Vec<ContentBlock>)>>,
-    preparing: HashMap<MessageId, PreparingPrompt>,
-    submitted: HashMap<MessageId, SubmittedPrompt>,
+    pub(crate) running: bool,
+    expansions: FuturesOrdered<BoxFuture<'static, (MessageId, Expansion)>>,
+    pending: HashMap<MessageId, PendingPrompt>,
 }
 
-pub(crate) struct SubmittedPrompt {
-    pub responder: ClientConnection,
-    pub event: SessionEvent,
-    pub echo: acp::UserMessage,
+#[derive(Default)]
+pub(crate) struct PromptReplies(pub(crate) Vec<Responder<acp::PromptResponse>>);
+
+impl PromptReplies {
+    pub(crate) fn finish(mut self, result: Result<acp::PromptResponse, Error>) {
+        if let Some(last) = self.0.pop() {
+            for reply in self.0 {
+                let _ = reply.respond_with_result(result.clone());
+            }
+            let _ = last.respond_with_result(result);
+        }
+    }
 }
 
-struct PreparingPrompt {
-    responder: ClientConnection,
-    display_content: Vec<ContentBlock>,
+/// Stable across restarts, but does not expose the client's key in the echoed message ID.
+pub(crate) fn submission_message_id(session_id: &acp::SessionId, key: &acp::IdempotencyKey) -> MessageId {
+    const NAMESPACE: Uuid = Uuid::from_u128(0x58a8_0a3c_3f45_48e6_9262_7c29_0c23_9e7b);
+    let name = format!("{}:{session_id}{key}", session_id.0.len());
+    Uuid::new_v5(&NAMESPACE, name.as_bytes()).to_string().into()
+}
+
+type Expansion = Result<Vec<ContentBlock>, Error>;
+
+struct PendingPrompt {
+    replies: PromptReplies,
+    display: Vec<ContentBlock>,
+    submitted: Option<Vec<ContentBlock>>,
 }
 
 impl PromptQueue {
     pub(crate) fn is_idle(&self) -> bool {
-        !self.running && self.preparing.is_empty() && self.submitted.is_empty()
+        !self.running && self.pending.is_empty()
     }
 
-    pub(crate) fn is_running(&self) -> bool {
-        self.running
-    }
-
-    pub(crate) fn is_preparing(&self) -> bool {
-        !self.expansions.is_empty()
-    }
-
-    pub(crate) fn has_agent_work(&self) -> bool {
-        self.running || !self.submitted.is_empty()
-    }
-
-    pub(crate) fn turn_started(&mut self) {
-        self.running = true;
-    }
-
-    pub(crate) fn turn_ended(&mut self) {
-        self.running = false;
+    pub(crate) fn replies(&mut self, id: &MessageId) -> Option<&mut PromptReplies> {
+        self.pending.get_mut(id).map(|p| &mut p.replies)
     }
 
     pub(crate) fn prepare(
         &mut self,
-        display_content: Vec<ContentBlock>,
-        responder: ClientConnection,
-        expansion: BoxFuture<'static, Vec<ContentBlock>>,
+        id: MessageId,
+        display: Vec<ContentBlock>,
+        replies: PromptReplies,
+        expansion: impl Future<Output = Expansion> + Send + 'static,
     ) {
-        let message_id = MessageId::new();
-        self.preparing.insert(message_id.clone(), PreparingPrompt { responder, display_content });
-        self.expansions.push_back(expansion.map(move |content| (message_id, content)).boxed());
+        self.pending.insert(id.clone(), PendingPrompt { replies, display, submitted: None });
+        self.expansions.push_back(expansion.map(move |result| (id, result)).boxed());
     }
 
-    pub(crate) async fn next_prepared(&mut self) -> Option<(MessageId, Vec<ContentBlock>)> {
+    pub(crate) async fn next_prepared(&mut self) -> Option<(MessageId, Expansion)> {
         self.expansions.next().await
     }
 
-    pub(crate) fn submit(&mut self, message_id: MessageId, content: Vec<ContentBlock>) {
-        let Some(PreparingPrompt { responder, display_content }) = self.preparing.remove(&message_id) else {
-            return;
-        };
-        let echo = map_user_message(message_id.to_string().into(), &display_content);
-        let event = SessionEvent::User(UserEvent::Message {
-            message_id: message_id.clone(),
-            display_content: (display_content != content).then_some(display_content),
+    pub(crate) fn submit(&mut self, id: &MessageId, content: Vec<ContentBlock>) {
+        self.pending.get_mut(id).expect("prepared prompt").submitted = Some(content);
+    }
+
+    pub(crate) fn insert(&mut self, id: &MessageId) -> Option<(PromptReplies, UserEvent, acp::UserMessage)> {
+        let PendingPrompt { replies, display, submitted } = self.pending.remove(id)?;
+        let content = submitted.expect("only submitted prompts can be inserted");
+        let echo = map_user_message(id.to_string().into(), &display);
+        let event = UserEvent::Message {
+            message_id: id.clone(),
+            display_content: (content != display).then_some(display),
             content,
-        });
-        self.submitted.insert(message_id, SubmittedPrompt { responder, event, echo });
+        };
+        Some((replies, event, echo))
     }
 
-    pub(crate) fn reject(&mut self, message_id: &MessageId, error: Error) {
-        if let Some(prompt) = self.preparing.remove(message_id) {
-            prompt.responder.respond_with_error(error);
+    pub(crate) fn reject(&mut self, id: &MessageId, error: Error) {
+        if let Some(prompt) = self.pending.remove(id) {
+            prompt.replies.finish(Err(error));
         }
-    }
-
-    pub(crate) fn take_submitted(&mut self, message_id: &MessageId) -> Option<SubmittedPrompt> {
-        self.submitted.remove(message_id)
     }
 
     pub(crate) fn cancel_preparing(&mut self) {
-        self.expansions = FuturesOrdered::new();
-        for (_, prompt) in self.preparing.drain() {
-            prompt.responder.respond_with_error(Error::request_cancelled());
+        self.expansions.clear();
+        for (_, prompt) in self.pending.extract_if(|_, p| p.submitted.is_none()) {
+            prompt.replies.finish(Err(Error::request_cancelled()));
         }
     }
 
-    pub(crate) fn cancel_submitted(&mut self) {
-        for (_, prompt) in self.submitted.drain() {
-            prompt.responder.respond_with_error(Error::request_cancelled());
+    pub(crate) fn cancel_remaining(&mut self) {
+        for (_, prompt) in self.pending.drain() {
+            prompt.replies.finish(Err(Error::request_cancelled()));
         }
     }
 }

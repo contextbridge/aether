@@ -6,7 +6,7 @@ use rmcp::{
     model::{
         GetPromptRequestParams, GetPromptResponse, GetSkillRequestParams, GetSkillResult, ListPromptsResult,
         ListSkillsResult, PaginatedRequestParams, Prompt, PromptArgument, PromptMessage, ReadResourceRequestParams,
-        ReadResourceResponse, Role, ServerCapabilities, ServerConfig, Skill,
+        ReadResourceResponse, Role, SKILL_MD, ServerCapabilities, ServerConfig, Skill,
     },
     service::RequestContext,
 };
@@ -20,6 +20,7 @@ use utils::shell_expander::expand_shell;
 use super::substitution::substitute_parameters;
 use crate::workspace_paths::resolve_path;
 use aether_project::PromptCatalog;
+use mcp_utils::prompt_skill::skill_prompt_meta;
 
 /// CLI arguments for `SkillsMcp` server
 #[derive(Debug, Clone, Parser)]
@@ -133,7 +134,12 @@ impl ServerHandler for SkillsMcp {
                     vec![PromptArgument::new("ARGUMENTS").with_description(hint.clone()).with_required(false)]
                 });
 
-                Prompt::new(s.name.clone(), Some(s.description.clone()), arguments)
+                let prompt = Prompt::new(s.name.clone(), Some(s.description.clone()), arguments);
+                if s.path.file_name().is_some_and(|name| name == SKILL_MD) {
+                    prompt.with_meta(skill_prompt_meta(&s.path))
+                } else {
+                    prompt
+                }
             })
             .collect();
 

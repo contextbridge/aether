@@ -1,5 +1,5 @@
 use super::{ConnectedServer, GatewayError, ServerSpec};
-use crate::client::{ClientError, ClientOptions, McpClient};
+use crate::client::{ClientError, ClientOptions, McpClient, Transport};
 use aether_auth::OAuthError;
 use async_stream::stream;
 use foxfire_acp::mcp_status::{McpServerAuthCapability, McpServerStatus, McpServerStatusEntry};
@@ -173,6 +173,7 @@ impl ConnectionTask {
     fn connection(&self, credentials: Credentials) -> impl Stream<Item = Update> + Send + '_ {
         stream! {
             let (name, transport) = (&self.spec.name, self.spec.transport.clone());
+            let shares_filesystem = matches!(transport, Transport::InProcess(_));
             let connected = match credentials {
                 Credentials::Existing => McpClient::connect(name, transport, &self.options).await,
                 Credentials::SignIn { challenge } => McpClient::authorize(name, transport, &self.options, challenge).await,
@@ -201,7 +202,7 @@ impl ConnectionTask {
                 match (tools, &current) {
                     (Ok(tools), Some(server)) if server.tools() == tools.as_slice() => {}
                     (Ok(tools), _) => {
-                        let server = ConnectedServer::new(client.clone(), tools);
+                        let server = ConnectedServer::new(client.clone(), tools, shares_filesystem);
                         current = Some(server.clone());
                         yield Ok(server);
                     }

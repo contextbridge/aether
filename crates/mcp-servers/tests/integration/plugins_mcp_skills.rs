@@ -3,6 +3,7 @@ use clap::Parser;
 use mcp_servers::skills::{SkillsMcp, SkillsMcpArgs};
 use mcp_servers::testing::TestWorkspace;
 use mcp_utils::client::{ClientOptions, McpClient};
+use mcp_utils::prompt_skill::declared_skill_path;
 use rmcp::model::{ResourceContents, SkillResource, SkillResources};
 use serde_json::{Map, Value, json};
 use std::fs::{self, canonicalize};
@@ -101,6 +102,23 @@ async fn listing_picks_up_skills_edited_since_the_server_started() -> TestResult
 
     assert_eq!(client.list_skills().await?.len(), 2);
     assert_eq!(read_text(&client, "skill://rust/SKILL.md").await?.1, skill("rust", "New"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn user_invocable_skills_declare_the_file_that_defines_them() -> TestResult {
+    let workspace = TestWorkspace::new()
+        .file("skills/review/SKILL.md", "---\ndescription: Review\nuser-invocable: true\n---\nReview it")
+        .file("skills/notes.md", "---\ndescription: Notes\nuser-invocable: true\n---\nTake notes");
+    let client = serve(&workspace).await;
+
+    let prompts = client.list_prompts().await?;
+
+    let mut declared: Vec<_> =
+        prompts.iter().map(|prompt| (prompt.name.as_str(), declared_skill_path(prompt))).collect();
+    declared.sort_by_key(|(name, _)| *name);
+    let skill_file = workspace.root().join("skills/review/SKILL.md");
+    assert_eq!(declared, [("notes", None), ("review", Some(skill_file))]);
     Ok(())
 }
 

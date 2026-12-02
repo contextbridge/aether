@@ -18,7 +18,7 @@ use llm::{
     AssistantReply, ChatMessage, Context, LlmCallPurpose, LlmError, LlmModel, LlmResponse, MessageId, ModelIdentity,
     SessionUsageEvent, StopReason, StreamingModelProvider, TokenUsage, ToolCallRequest,
 };
-use mcp_utils::client::{ToolCallEvent, ToolCallOptions};
+use mcp_utils::client::{OriginToolCall, ToolCallEvent, ToolCallOptions};
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
@@ -567,6 +567,7 @@ impl Agent {
         let options = ToolCallOptions {
             timeout: Some(self.tool_timeout),
             meta: trace_context.as_ref().map(TraceContext::to_meta),
+            origin: Some(OriginToolCall(tool_id.clone())),
             cancel,
         };
         match call_tool(&self.mcp, &tool_call, options) {

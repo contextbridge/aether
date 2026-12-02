@@ -1,13 +1,15 @@
 use crate::acp::session::actor::SessionIo;
 use aether_core::events::{AgentEvent, CompactionId, ContextEvent};
 use aether_sessions::{SessionEvent, UserEvent};
+use agent_client_protocol::schema::MaybeUndefined;
 use agent_client_protocol::v2::schema::{CompactionStatus, CompactionUpdate, SessionUpdate};
 use std::collections::HashMap;
 
 use super::content::map_user_message;
-use super::events::{NotificationMode, map_agent_event_to_notification, project_agent_event};
+use super::events::{EventProjection, NotificationMode, map_agent_event_to_notification};
 
 pub(crate) fn replay_to_client(events: &[SessionEvent], io: &SessionIo) {
+    let mut projection = EventProjection::default();
     let mut compactions: HashMap<&CompactionId, (usize, Option<CompactionUpdate>)> = HashMap::new();
     for (position, event) in events.iter().enumerate() {
         if let Some(id) = compaction_id(event) {
@@ -17,7 +19,9 @@ pub(crate) fn replay_to_client(events: &[SessionEvent], io: &SessionIo) {
                     map_agent_event_to_notification(message, NotificationMode::Replay)
                 && matches!(
                     update.status,
-                    CompactionStatus::Completed | CompactionStatus::Failed | CompactionStatus::Cancelled
+                    MaybeUndefined::Value(
+                        CompactionStatus::Completed | CompactionStatus::Failed | CompactionStatus::Cancelled
+                    )
                 )
             {
                 entry.1 = Some(update);
@@ -41,10 +45,11 @@ pub(crate) fn replay_to_client(events: &[SessionEvent], io: &SessionIo) {
                     display_content.as_deref().unwrap_or(content),
                 )));
             }
-            SessionEvent::Agent(message) => project_agent_event(message, NotificationMode::Replay, io),
+            SessionEvent::Agent(message) => projection.project(message, NotificationMode::Replay, io),
             SessionEvent::Control(_) => {}
         }
     }
+    io.send(foxfire_acp::client::replay_complete(io.session_id().clone()));
 }
 
 fn compaction_id(event: &SessionEvent) -> Option<&CompactionId> {
@@ -69,7 +74,8 @@ mod tests {
         tokio::task::LocalSet::new().run_until(async {
             let (cx, mut peer) = foxfire_acp::testing::test_connection().await;
             let session_id = SessionId::new("test");
-            let io = SessionIo::new(Some(cx), &[], session_id.clone()).0;
+            let link = crate::acp::protocol::mcp_transport::ClientLink::new(cx, Vec::new(), false);
+            let io = SessionIo::new(Some(link), session_id.clone()).0;
             let events = vec![
                 SessionEvent::User(UserEvent::Message {
                     message_id: "user".into(),
@@ -104,6 +110,7 @@ mod tests {
                 let SessionUpdate::AgentMessage(message) = second.update else { panic!("expected whole message") };
                 assert_eq!(message.message_id.0.as_ref(), "original");
                 assert!(matches!(&message.content.value().unwrap()[0], acp::ContentBlock::Text(text) if text.text == "reply"));
+                assert!(matches!(peer.next_session_notification().await.update, SessionUpdate::ReplayComplete(_)));
             }
         }).await;
     }

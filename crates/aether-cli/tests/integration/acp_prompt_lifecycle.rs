@@ -4,8 +4,8 @@ use aether_sessions::{SessionEvent, UserEvent};
 use agent_client_protocol::ErrorCode;
 use agent_client_protocol::schema::MaybeUndefined;
 use agent_client_protocol::v2::schema::{
-    CancelSessionNotification, CloseSessionRequest, ContentBlock, Cost, MessageId, PromptResponse, SessionId,
-    SessionUpdate, StateUpdate, StopReason, UsageUpdate,
+    CancelSessionNotification, CloseSessionRequest, ContentBlock, Cost, IdempotencyKey, MessageId, PromptRequest,
+    PromptResponse, SessionId, SessionUpdate, SetSessionConfigOptionRequest, StateUpdate, StopReason, UsageUpdate,
 };
 use foxfire_acp::mcp_status::{McpServerStatus, McpServerStatusEntry};
 use llm::LlmResponse;
@@ -110,7 +110,7 @@ async fn failed_turn_is_reported_once_under_a_stable_id_and_kept_out_of_resumed_
         let live = error_message_ids(&mut harness, &id).await;
         assert_eq!(live.len(), 1, "live turn reports the failure once");
 
-        harness.client_cx.send_request(CloseSessionRequest::new(id.clone())).block_task().await.unwrap();
+        harness.request(CloseSessionRequest::new(id.clone())).await.unwrap();
         harness.resume_with_replay(&id).await;
         harness.prompt(&id, "again").await.unwrap();
         let replayed = error_message_ids(&mut harness, &id).await;
@@ -119,6 +119,42 @@ async fn failed_turn_is_reported_once_under_a_stable_id_and_kept_out_of_resumed_
         harness.resume_agent().assert_saw_exactly(&["hi", "again"]);
     })
     .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_retried_prompt_answers_with_the_original_message_even_after_resume() -> TestResult {
+    AcpTestHarness::run(|mut harness| async move {
+        let id = SessionId::new("retried");
+        harness.append_stored_session(&id.0, "2026-05-01T00:00:00Z");
+        harness.session(id.clone(), FakeLlmProvider::new(vec![llm_response().text(&["reply"]).build()])).insert().await;
+        let first = keyed_prompt(&harness, &id, "hi", "submission").await?;
+        harness.expect_idle(&id, StopReason::EndTurn).await;
+
+        let retried = keyed_prompt(&harness, &id, "hi", "submission").await?;
+        harness.request(CloseSessionRequest::new(id.clone())).await?;
+        harness.resume(&id).await;
+        let resumed = keyed_prompt(&harness, &id, "hi", "submission").await?;
+
+        assert_eq!(retried.message_id, first.message_id);
+        assert_eq!(resumed.message_id, first.message_id);
+        assert_eq!(stored_prompts(&harness, &id), ["hi"]);
+        let second = keyed_prompt(&harness, &id, "hi", "another").await?;
+        harness.expect_idle(&id, StopReason::EndTurn).await;
+        assert_ne!(second.message_id, first.message_id);
+        assert_eq!(stored_prompts(&harness, &id), ["hi", "hi"]);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_retry_of_a_pending_prompt_shares_its_outcome() -> TestResult {
+    pending_retry(false).await
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn cancelling_a_pending_prompt_answers_its_retries_too() -> TestResult {
+    pending_retry(true).await
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -285,7 +321,7 @@ async fn queued_prompt_is_resumed_where_it_was_inserted() -> TestResult {
         queue_prompt_behind_running_reply(&mut harness, &id).await?;
         harness.expect_idle(&id, StopReason::EndTurn).await;
 
-        harness.client_cx.send_request(CloseSessionRequest::new(id.clone())).block_task().await?;
+        harness.request(CloseSessionRequest::new(id.clone())).await?;
         harness.resume(&id).await;
         harness.prompt(&id, "third").await?;
         harness.expect_idle(&id, StopReason::EndTurn).await;
@@ -491,6 +527,48 @@ async fn error_message_ids(harness: &mut AcpTestHarness, id: &SessionId) -> Vec<
             _ => None,
         })
         .collect()
+}
+
+async fn pending_retry(cancel: bool) -> TestResult {
+    AcpTestHarness::run(|harness| async move {
+        let expansion = harness.pause_prompt_expansion();
+        let session = harness.insert_agent_switching_session().await;
+        let id = session.session_id();
+        harness.append_stored_session(&id.0, "2026-05-01T00:00:00Z");
+        let submit = || keyed_prompt(&harness, id, "/plan", "submission");
+        let original = submit();
+        expansion.reached().await;
+        let retry = submit();
+        harness.request(SetSessionConfigOptionRequest::new(id.clone(), "reasoning_effort", "high")).await?;
+        if cancel {
+            harness.client_cx.send_notification(CancelSessionNotification::new(id.clone()))?;
+        } else {
+            expansion.open();
+        }
+        let (first, second) = tokio::join!(original, retry);
+        if cancel {
+            for result in [first, second] {
+                assert_eq!(result.unwrap_err().code, ErrorCode::REQUEST_CANCELLED);
+            }
+            session.planner().assert_never_ran();
+        } else {
+            assert_eq!(first?.message_id, second?.message_id);
+            assert_eq!(stored_prompts(&harness, id).len(), 1);
+        }
+        Ok(())
+    })
+    .await
+}
+
+fn keyed_prompt(
+    harness: &AcpTestHarness,
+    id: &SessionId,
+    text: &str,
+    key: &str,
+) -> impl Future<Output = Result<PromptResponse, agent_client_protocol::Error>> + use<> {
+    let key = IdempotencyKey::new(key).expect("valid idempotency key");
+    let request = PromptRequest::new(id.clone(), vec![text.into()]).idempotency_key(key);
+    harness.request(request)
 }
 
 fn failing_provider() -> FakeLlmProvider {
