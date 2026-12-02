@@ -1,11 +1,10 @@
 use agent_client_protocol::v2::schema::SessionId;
-use foxfire_acp::websocket::{self, ConnectError};
+use foxfire_acp::websocket::{self, ConnectError, Endpoint};
 use foxfire_tui::run_remote_tui;
 use foxfire_tui::settings::load_or_create_settings;
 use std::path::PathBuf;
 use thiserror::Error;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::http::{HeaderName, HeaderValue, Request, Uri};
+use tokio_tungstenite::tungstenite::http::Uri;
 
 #[derive(clap::Args)]
 pub struct ClientArgs {
@@ -41,28 +40,33 @@ pub enum ClientRunError {
 }
 
 impl ClientArgs {
-    /// Validate all connection inputs before performing any network I/O.
-    pub fn connection_request(&self) -> Result<Request<()>, ClientRunError> {
+    /// Rejects a malformed URL or header. `websocket::connect` checks header syntax before any network I/O.
+    pub fn endpoint(&self) -> Result<Endpoint, ClientRunError> {
         let uri: Uri = self.url.parse().map_err(|_| ClientRunError::InvalidUrl)?;
         if !matches!(uri.scheme_str(), Some("ws" | "wss")) || uri.host().is_none_or(str::is_empty) {
             return Err(ClientRunError::InvalidUrl);
         }
-        let mut request = uri.into_client_request().map_err(|_| ClientRunError::InvalidUrl)?;
-        for (index, header) in self.headers.iter().enumerate() {
-            let invalid = || ClientRunError::InvalidHeader { index: index + 1 };
-            let (name, value) = header.split_once(':').ok_or_else(invalid)?;
-            let name = HeaderName::from_bytes(name.as_bytes()).map_err(|_| invalid())?;
-            let mut value = HeaderValue::from_str(value.trim_matches([' ', '\t'])).map_err(|_| invalid())?;
-            value.set_sensitive(true);
-            request.headers_mut().append(name, value);
-        }
-        Ok(request)
+        let headers = self
+            .headers
+            .iter()
+            .enumerate()
+            .map(|(index, header)| {
+                let invalid = || ClientRunError::InvalidHeader { index: index + 1 };
+                let (name, value) = header.split_once(':').ok_or_else(invalid)?;
+                Ok((name.to_owned(), value.trim_matches([' ', '\t']).to_owned()))
+            })
+            .collect::<Result<_, ClientRunError>>()?;
+        Ok(Endpoint { headers, ..Endpoint::new(&self.url) })
     }
 }
 
 pub async fn run_client(args: ClientArgs) -> Result<(), ClientRunError> {
-    let request = args.connection_request()?;
-    let transport = websocket::connect(request).await.map_err(|error| match error {
+    let endpoint = args.endpoint()?;
+    let transport = websocket::connect(&endpoint).await.map_err(|error| match error {
+        ConnectError::InvalidUrl { .. } => ClientRunError::InvalidUrl,
+        ConnectError::InvalidHeader { name } => ClientRunError::InvalidHeader {
+            index: endpoint.headers.iter().position(|(header, _)| *header == name).map_or(0, |index| index + 1),
+        },
         ConnectError::Occupied => ClientRunError::ServerOccupied,
         ConnectError::Handshake(_) => ClientRunError::Handshake,
     })?;

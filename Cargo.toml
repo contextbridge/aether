@@ -16,9 +16,9 @@ pub_underscore_fields = "allow"
 
 [workspace.dependencies]
 aether-sessions = { path = "crates/aether-sessions", version = "0.4.4" }
-foxfire-acp = "0.1.0"
-foxfire-core = "0.1.0"
-foxfire-tui = "0.1.0"
+foxfire-acp = "0.1.7"
+foxfire-core = "0.1.8"
+foxfire-tui = "0.1.8"
 
 # AWS SDK
 aws-config = { version = "1.8.18", features = ["behavior-version-latest"] }
@@ -49,8 +49,8 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 
 # ACP
-agent-client-protocol = { version = "=5.0.0", features = ["unstable_auth_status", "unstable_mcp_over_acp", "unstable_protocol_v2", "unstable_session_set_title", "unstable_subagents"] }
-agent-client-protocol-rmcp = { version = "=5.0.0", features = ["rmcp_3", "unstable_mcp_over_acp"] }
+agent-client-protocol = { version = "=5.6.1", features = ["unstable_agent_skills", "unstable_auth_status", "unstable_mcp_over_acp", "unstable_protocol_v2", "unstable_session_options", "unstable_session_set_title"] }
+agent-client-protocol-rmcp = { version = "=5.6.1", features = ["rmcp_3", "unstable_mcp_over_acp"] }
 tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
 
 # MCP and API clients
@@ -73,7 +73,7 @@ schemars = { version = "^1.2.1", features = ["derive", "chrono04"] }
 
 # Utilities
 chrono = { version = "^0.4.45", features = ["serde"] }
-uuid = { version = "1.23", features = ["v4"] }
+uuid = { version = "1.23", features = ["v4", "v5"] }
 regex = "^1.12.4"
 sha2 = "0.11"
 base16ct = { version = "1.0", features = ["alloc"] }

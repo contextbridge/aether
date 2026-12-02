@@ -40,7 +40,7 @@ use super::model::Modes;
 use super::prompts::{PromptQueue, SubmittedPrompt};
 use super::runtime::{AgentRuntime, RuntimeFactory};
 use crate::acp::protocol::commands::available_commands;
-use crate::acp::protocol::events::{NotificationMode, project_agent_event, stop_reason};
+use crate::acp::protocol::events::{EventProjection, NotificationMode, stop_reason};
 use crate::acp::protocol::mcp::map_acp_mcp_servers;
 use crate::acp::protocol::mcp_transport::{AttachedClient, ClientLink};
 use crate::acp::protocol::replay::replay_to_client;
@@ -239,6 +239,7 @@ pub(crate) struct SessionActor {
     modes: Modes,
     available: Arc<[LlmModel]>,
     prompts: PromptQueue,
+    projection: EventProjection,
     command_refresh: Option<BoxFuture<'static, Vec<acp::AvailableCommand>>>,
     advertised_servers: Option<Vec<String>>,
     idle_commands: JoinSet<()>,
@@ -273,6 +274,7 @@ impl SessionActor {
             modes: init.modes,
             available: init.available,
             prompts: PromptQueue::default(),
+            projection: EventProjection::default(),
             command_refresh: None,
             advertised_servers: None,
             idle_commands: JoinSet::new(),
@@ -664,7 +666,7 @@ impl SessionActor {
         {
             error!(%error, "Failed to serialize server event");
         }
-        project_agent_event(message, NotificationMode::Live, &self.io);
+        self.projection.project(message, NotificationMode::Live, &self.io);
     }
 
     fn persist_event(&mut self, event: SessionEvent) {

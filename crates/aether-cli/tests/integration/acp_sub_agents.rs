@@ -4,7 +4,9 @@ use agent_client_protocol::schema::MaybeUndefined;
 use agent_client_protocol::v2::schema::{
     self as acp, CancelSessionNotification, SessionId, SessionUpdate, StateUpdate, UpdateSessionNotification,
 };
-use foxfire_acp::testing::{announced, idle_notification, idle_state, running_notification, running_state};
+use foxfire_acp::testing::{
+    announced, idle_notification, idle_state, running_notification, running_state, session_reference,
+};
 use llm::ToolCallRequest;
 use llm::testing::{FakeLlmProvider, llm_response};
 
@@ -21,7 +23,7 @@ async fn sub_agents_are_announced_on_their_parent_and_report_on_their_own_sessio
     let mut expected = spawned("parent", "spawn-call", "child", "Find the bug").to_vec();
     expected.extend([
         UpdateSessionNotification::new("child", SessionUpdate::AgentMessage(reply)),
-        announced("parent", "spawn-call", worker("child").state(idle_state(acp::StopReason::EndTurn))),
+        announced("parent", worker("child").state(idle_state(acp::StopReason::EndTurn))),
         idle_notification("child", Some(acp::StopReason::EndTurn)),
     ]);
     assert_eq!(notifications, expected);
@@ -39,7 +41,7 @@ async fn a_failed_sub_agent_goes_idle_with_an_error() {
         notifications,
         [
             UpdateSessionNotification::new("child", SessionUpdate::AgentMessage(message)),
-            announced("parent", "spawn-call", worker("child").state(idle_state(error.clone()))),
+            announced("parent", worker("child").state(idle_state(error.clone()))),
             idle_notification("child", Some(error)),
         ]
     );
@@ -123,6 +125,42 @@ async fn cancelling_a_sub_agent_session_cancels_the_live_sub_agent() {
     .await;
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn completed_spawn_calls_keep_their_child_references_live_and_on_replay() {
+    AcpTestHarness::run(|mut harness| async move {
+        let children =
+            FakeSubAgents::new([sub_agent(started("Look")), sub_agent(AgentEvent::turn_ended(TurnOutcome::Completed))]);
+        let parent = delegate(&mut harness, &children).await;
+        for replay in [false, true] {
+            if replay {
+                harness.resume_with_replay(&parent).await;
+            }
+            let updates =
+                harness.updates_until(&parent, |u| matches!(u, SessionUpdate::StateUpdate(StateUpdate::Idle(_)))).await;
+            let mut call = acp::ToolCallUpdate::new("spawn-call");
+            for update in updates {
+                match update {
+                    SessionUpdate::ToolCallUpdate(patch) if patch.tool_call_id == call.tool_call_id => {
+                        call.apply_update(patch);
+                    }
+                    SessionUpdate::ToolCallContentChunk(chunk) if chunk.tool_call_id == call.tool_call_id => {
+                        let mut content = call.content.value().cloned().unwrap_or_default();
+                        content.push(chunk.content);
+                        call = call.content(content);
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(call.status.value(), Some(&acp::ToolCallStatus::Completed));
+            assert!(
+                call.content.value().unwrap().contains(&acp::SessionReference::new("child").into()),
+                "missing child in {call:?}"
+            );
+        }
+    })
+    .await;
+}
+
 async fn spawn_sub_agents(
     progress: impl IntoIterator<Item = SubAgentProgressPayload>,
 ) -> Vec<UpdateSessionNotification> {
@@ -152,7 +190,15 @@ async fn sub_agent_notifications(harness: &mut AcpTestHarness, parent: &SessionI
         if on_parent && matches!(notification.update, SessionUpdate::StateUpdate(StateUpdate::Idle(_))) {
             return notifications;
         }
-        if !on_parent || matches!(notification.update, SessionUpdate::SubagentUpdate(_)) {
+        let announces_sub_agent = matches!(
+            &notification.update,
+            SessionUpdate::SubagentUpdate(_)
+                | SessionUpdate::ToolCallContentChunk(acp::ToolCallContentChunk {
+                    content: acp::ToolCallContent::Session(_),
+                    ..
+                })
+        );
+        if !on_parent || announces_sub_agent {
             notifications.push(notification);
         }
     }
@@ -170,15 +216,16 @@ fn worker(session: &str) -> acp::SubagentUpdate {
     acp::SubagentUpdate::new(session).title("worker")
 }
 
-fn spawned(parent: &str, tool_call_id: &str, child: &str, task: &str) -> [UpdateSessionNotification; 3] {
+fn spawned(parent: &str, tool_call_id: &str, child: &str, task: &str) -> [UpdateSessionNotification; 4] {
     let cancellable = acp::SubagentSessionCapabilities::new().cancel(acp::SessionCancelCapabilities::new());
     let message = acp::SessionMessage::new("task")
         .sender_session_id(SessionId::new(parent))
         .recipient_session_id(SessionId::new(child))
         .content(vec![task.into()]);
     [
-        announced(parent, tool_call_id, worker(child).capabilities(cancellable).state(running_state())),
+        announced(parent, worker(child).capabilities(cancellable).state(running_state())),
         running_notification(child),
+        session_reference(parent, tool_call_id, child),
         UpdateSessionNotification::new(child, SessionUpdate::SessionMessage(message)),
     ]
 }

@@ -1,13 +1,15 @@
 use crate::acp::session::actor::SessionIo;
 use aether_core::events::{AgentEvent, CompactionId, ContextEvent};
 use aether_sessions::{SessionEvent, UserEvent};
+use agent_client_protocol::schema::MaybeUndefined;
 use agent_client_protocol::v2::schema::{CompactionStatus, CompactionUpdate, SessionUpdate};
 use std::collections::HashMap;
 
 use super::content::map_user_message;
-use super::events::{NotificationMode, map_agent_event_to_notification, project_agent_event};
+use super::events::{EventProjection, NotificationMode, map_agent_event_to_notification};
 
 pub(crate) fn replay_to_client(events: &[SessionEvent], io: &SessionIo) {
+    let mut projection = EventProjection::default();
     let mut compactions: HashMap<&CompactionId, (usize, Option<CompactionUpdate>)> = HashMap::new();
     for (position, event) in events.iter().enumerate() {
         if let Some(id) = compaction_id(event) {
@@ -17,7 +19,9 @@ pub(crate) fn replay_to_client(events: &[SessionEvent], io: &SessionIo) {
                     map_agent_event_to_notification(message, NotificationMode::Replay)
                 && matches!(
                     update.status,
-                    CompactionStatus::Completed | CompactionStatus::Failed | CompactionStatus::Cancelled
+                    MaybeUndefined::Value(
+                        CompactionStatus::Completed | CompactionStatus::Failed | CompactionStatus::Cancelled
+                    )
                 )
             {
                 entry.1 = Some(update);
@@ -41,7 +45,7 @@ pub(crate) fn replay_to_client(events: &[SessionEvent], io: &SessionIo) {
                     display_content.as_deref().unwrap_or(content),
                 )));
             }
-            SessionEvent::Agent(message) => project_agent_event(message, NotificationMode::Replay, io),
+            SessionEvent::Agent(message) => projection.project(message, NotificationMode::Replay, io),
             SessionEvent::Control(_) => {}
         }
     }

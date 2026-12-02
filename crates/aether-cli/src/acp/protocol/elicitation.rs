@@ -277,7 +277,7 @@ mod tests {
     #[test]
     fn responses_convert_explicitly_and_unknown_actions_fail() {
         let accept = CreateElicitationResponse::new(acp::ElicitationAcceptAction::new().content(
-            std::collections::BTreeMap::from([
+            agent_client_protocol::schema::IndexMap::from([
                 ("approved".to_string(), acp::ElicitationContentValue::Boolean(true)),
                 ("count".to_string(), acp::ElicitationContentValue::Integer(3)),
                 ("name".to_string(), acp::ElicitationContentValue::String("Ada".to_string())),
@@ -302,7 +302,7 @@ mod tests {
 
         let unknown = CreateElicitationResponse::new(acp::OtherElicitationAction::new(
             "_defer",
-            std::collections::BTreeMap::new(),
+            agent_client_protocol::schema::IndexMap::new(),
         ));
         assert!(map_acp_elicitation_response_to_mcp(unknown).is_err());
     }
