@@ -415,7 +415,7 @@ mod tests {
                 );
                 let pair = foxfire_acp::testing::connect_pair(agent, client).await;
                 pair.client.send_request(foxfire_acp::testing::initialize_request()).block_task().await.unwrap();
-                let link = crate::acp::protocol::mcp_transport::ClientLink::new(pair.agent, Vec::new());
+                let link = crate::acp::protocol::mcp_transport::ClientLink::new(pair.agent, Vec::new(), false);
                 let io = SessionIo::new(Some(link), "session".into()).0;
                 let mut projection = EventProjection::default();
                 for event in events {

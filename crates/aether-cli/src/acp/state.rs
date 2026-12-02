@@ -678,6 +678,7 @@ async fn actor_options(
 fn prompt_capabilities_for_models(models: &[LlmModel]) -> PromptCapabilities {
     PromptCapabilities::new()
         .embedded_context(PromptEmbeddedContextCapabilities::new())
+        .skill(acp::PromptSkillCapabilities::new())
         .image(models.iter().any(LlmModel::supports_image).then(PromptImageCapabilities::new))
         .audio(models.iter().any(LlmModel::supports_audio).then(PromptAudioCapabilities::new))
 }

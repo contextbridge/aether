@@ -41,7 +41,7 @@ use crate::acp::protocol::mcp_transport::{AttachedClient, ClientLink};
 use crate::acp::protocol::replay::replay_to_client;
 use crate::acp::state::validate_prompt_support;
 use crate::output::print_message;
-use crate::slash_commands::{expand_slash_command_in_content, prompt_commands};
+use crate::slash_commands::{expand_prompt, prompt_commands};
 
 /// Capacity of the per-session command channel feeding the actor loop.
 const SESSION_COMMAND_CHANNEL_CAPACITY: usize = 50;
@@ -314,7 +314,8 @@ impl SessionActor {
             return;
         }
         let mcp = self.active_runtime().mcp().clone();
-        self.command_refresh = Some(async move { available_commands(&prompt_commands(&mcp).await) }.boxed());
+        let skills = self.client.borrow().as_ref().is_some_and(|link| link.skill_commands);
+        self.command_refresh = Some(async move { available_commands(&prompt_commands(&mcp).await, skills) }.boxed());
         self.advertised_servers = Some(connected);
     }
 
@@ -498,8 +499,19 @@ impl SessionActor {
         } else {
             MessageId::new()
         };
-        let prompt = request.prompt;
-        let display_content = map_acp_to_content_blocks(foxfire_acp::content::display_content_blocks(&prompt));
+        let mut prompt = request.prompt;
+        let skill = match prompt.first() {
+            Some(acp::ContentBlock::Skill(skill)) => {
+                let name = skill.name.clone();
+                prompt.remove(0);
+                Some(name)
+            }
+            _ => None,
+        };
+        let mut display_content = map_acp_to_content_blocks(foxfire_acp::content::display_content_blocks(&prompt));
+        if let Some(name) = &skill {
+            display_content.insert(0, ContentBlock::text(format!("/{name}")));
+        }
         let content = map_acp_to_content_blocks(prompt);
         let idle = self.prompts.is_idle();
         let model = if idle { &self.session.config.model } else { &self.active_runtime().model };
@@ -510,7 +522,7 @@ impl SessionActor {
         match self.prepare_prompt_runtime(idle).await {
             Ok(mcp) => {
                 self.prompts.prepare(message_id, display_content, responder, async move {
-                    Ok(expand_slash_command_in_content(&mcp, content).await)
+                    expand_prompt(&mcp, skill.as_deref(), content).await
                 });
                 self.reset_idle_deadline();
             }

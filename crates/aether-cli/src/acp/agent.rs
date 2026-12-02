@@ -1,4 +1,4 @@
-use super::protocol::mcp_transport::ClientLink;
+use super::protocol::mcp_transport::{ClientLink, invokes_skills};
 use super::state::AcpState;
 use agent_client_protocol::util::MatchDispatchFrom;
 use agent_client_protocol::v2::schema::{
@@ -18,10 +18,13 @@ use std::future::Future;
 use std::sync::Arc;
 
 pub(crate) fn acp_agent_builder(state: Arc<AcpState>) -> v2::Builder<Agent, impl HandleDispatchFrom<Client>, NullRun> {
-    Agent.v2().name("aether-acp").with_handler(AcpHandlers(state))
+    Agent.v2().name("aether-acp").with_handler(AcpHandlers { state, skills: false })
 }
 
-struct AcpHandlers(Arc<AcpState>);
+struct AcpHandlers {
+    state: Arc<AcpState>,
+    skills: bool,
+}
 
 impl HandleDispatchFrom<Client> for AcpHandlers {
     async fn handle_dispatch_from(
@@ -29,9 +32,10 @@ impl HandleDispatchFrom<Client> for AcpHandlers {
         message: Dispatch,
         cx: ConnectionTo<Client>,
     ) -> Result<Handled<Dispatch>, acp::Error> {
-        let state = &self.0;
+        let state = &self.state;
         let matcher = MatchDispatchFrom::new(message, &cx)
             .if_request(async |req: InitializeRequest, responder| {
+                self.skills = invokes_skills(&req.capabilities);
                 spawn_response(&cx, state, responder, move |state, _| async move { state.initialize(req).await })
             })
             .await
@@ -40,7 +44,7 @@ impl HandleDispatchFrom<Client> for AcpHandlers {
             })
             .await
             .if_request(async |mut req: NewSessionRequest, responder| {
-                let link = ClientLink::new(cx.clone(), std::mem::take(&mut req.mcp_servers));
+                let link = ClientLink::new(cx.clone(), std::mem::take(&mut req.mcp_servers), self.skills);
                 spawn_response(&cx, state, responder, move |state, _| async move { state.new_session(req, link).await })
             })
             .await
@@ -61,7 +65,7 @@ impl HandleDispatchFrom<Client> for AcpHandlers {
             })
             .await
             .if_request(async |mut req: ResumeSessionRequest, responder| {
-                let link = ClientLink::new(cx.clone(), std::mem::take(&mut req.mcp_servers));
+                let link = ClientLink::new(cx.clone(), std::mem::take(&mut req.mcp_servers), self.skills);
                 spawn_response(
                     &cx,
                     state,
@@ -110,7 +114,7 @@ impl AcpHandlers {
         matcher: MatchDispatchFrom<Client>,
         cx: &ConnectionTo<Client>,
     ) -> Result<Handled<Dispatch>, acp::Error> {
-        let state = &self.0;
+        let state = &self.state;
         matcher
             .if_request(async |req: PromptSearchParams, responder| {
                 spawn_response(cx, state, responder, move |state, _| async move { state.search_prompts(&req) })

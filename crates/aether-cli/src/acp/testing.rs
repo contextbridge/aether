@@ -1,4 +1,4 @@
-use super::protocol::mcp_transport::ClientLink;
+use super::protocol::mcp_transport::{ClientLink, invokes_skills};
 use super::server::{AcpServer, ServerRunError};
 use super::session::agents::SessionAgents;
 use super::session::config::SessionConfigState;
@@ -27,9 +27,9 @@ use aether_project::AgentCatalog;
 use aether_sessions::SessionStore;
 use aether_sessions::{SessionControlEvent, SessionEvent, SessionMeta, UserEvent, last_agent_from_events};
 use agent_client_protocol::v2::schema::{
-    AbsolutePath, AvailableCommand, ContentBlock, InitializeResponse, McpServer, McpServerAcp, PromptRequest,
-    PromptResponse, ReplayFrom, ReplayFromStart, ResumeSessionRequest, SessionId, SessionUpdate, StateUpdate,
-    StopReason,
+    AbsolutePath, AvailableCommand, ContentBlock, InitializeRequest, InitializeResponse, McpServer, McpServerAcp,
+    PromptRequest, PromptResponse, ReplayFrom, ReplayFromStart, ResumeSessionRequest, SessionId, SessionUpdate,
+    StateUpdate, StopReason,
 };
 use agent_client_protocol::{Agent, Channel, Client, ConnectionTo, JsonRpcRequest};
 use foxfire_acp::aether::McpNotification;
@@ -63,6 +63,7 @@ pub struct AcpTestHarness {
     runtime_control: Arc<Mutex<FakeRuntimeControl>>,
     pub oauth_store: Arc<aether_auth::MemoryCredentialStore>,
     agent_cx: ConnectionTo<Client>,
+    skill_commands: bool,
     state: Arc<AcpState>,
     session_store: Arc<SessionStore>,
     _tmp: tempfile::TempDir,
@@ -273,9 +274,15 @@ impl AcpTestHarness {
 
     /// Connect a fresh initialized client to the same host and session store.
     pub async fn reconnect(&mut self) {
+        self.reconnect_with(initialize_request()).await;
+    }
+
+    /// Like [`reconnect`](Self::reconnect), for a client that initializes with `request`.
+    pub async fn reconnect_with(&mut self, request: InitializeRequest) {
         assert!(self.connection.is_none(), "disconnect the current client before reconnecting");
         assert!(!self.state.stop_token().is_cancelled(), "host is running");
-        let connection = connect_client(self.state.clone()).await;
+        self.skill_commands = invokes_skills(&request.capabilities);
+        let connection = connect_client(self.state.clone(), request).await;
         self.client_cx = connection.client_cx;
         self.agent_cx = connection.agent_cx;
         self.peer = connection.peer;
@@ -405,7 +412,7 @@ impl AcpTestHarness {
             Arc::new(FakeProviderLogin),
         ));
 
-        let connection = connect_client(state.clone()).await;
+        let connection = connect_client(state.clone(), initialize_request()).await;
         Self {
             client_cx: connection.client_cx,
             peer: connection.peer,
@@ -415,6 +422,7 @@ impl AcpTestHarness {
             runtime_control,
             oauth_store,
             agent_cx: connection.agent_cx,
+            skill_commands: false,
             state,
             session_store,
             _tmp: tmp,
@@ -628,7 +636,7 @@ impl AcpTestHarness {
     }
 
     async fn register(&self, init: ResolvedSession, servers: Vec<McpServer>) {
-        self.state.register_session(init, ClientLink::new(self.agent_cx.clone(), servers)).await;
+        self.state.register_session(init, ClientLink::new(self.agent_cx.clone(), servers, self.skill_commands)).await;
     }
 
     fn session_init(
@@ -790,7 +798,7 @@ impl HarnessConnectionTasks {
     }
 }
 
-async fn connect_client(state: Arc<AcpState>) -> HarnessConnection {
+async fn connect_client(state: Arc<AcpState>, request: InitializeRequest) -> HarnessConnection {
     let (peer, client_builder) = TestPeer::new();
     let (agent_transport, client_transport) = Channel::duplex();
     let (send_agent_connection, agent_ready) = oneshot::channel();
@@ -807,8 +815,7 @@ async fn connect_client(state: Arc<AcpState>) -> HarnessConnection {
     });
     let agent_cx = agent_ready.await.expect("agent connection");
     let client_cx = client_ready.await.expect("client connection");
-    let initialize_response =
-        client_cx.send_request(initialize_request()).block_task().await.expect("initialize harness");
+    let initialize_response = client_cx.send_request(request).block_task().await.expect("initialize harness");
     HarnessConnection { client_cx, agent_cx, peer, initialize_response, tasks: HarnessConnectionTasks { stop, tasks } }
 }
 

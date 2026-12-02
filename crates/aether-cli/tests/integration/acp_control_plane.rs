@@ -24,6 +24,7 @@ async fn initialize_exposes_only_v2_nested_capabilities() {
         assert!(response.auth_methods.iter().all(|method| method.description().is_none()));
         let session = response.capabilities.session.unwrap();
         assert!(session.options.is_some());
+        assert!(session.prompt.as_ref().unwrap().skill.is_some());
         assert!(session.prompt.as_ref().unwrap().embedded_context.is_some());
         assert!(session.mcp.as_ref().unwrap().stdio.is_some());
         assert!(session.mcp.as_ref().unwrap().http.is_some());

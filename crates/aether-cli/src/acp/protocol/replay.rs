@@ -74,7 +74,7 @@ mod tests {
         tokio::task::LocalSet::new().run_until(async {
             let (cx, mut peer) = foxfire_acp::testing::test_connection().await;
             let session_id = SessionId::new("test");
-            let link = crate::acp::protocol::mcp_transport::ClientLink::new(cx, Vec::new());
+            let link = crate::acp::protocol::mcp_transport::ClientLink::new(cx, Vec::new(), false);
             let io = SessionIo::new(Some(link), session_id.clone()).0;
             let events = vec![
                 SessionEvent::User(UserEvent::Message {

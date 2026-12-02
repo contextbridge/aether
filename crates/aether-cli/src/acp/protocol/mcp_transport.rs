@@ -1,6 +1,6 @@
 use agent_client_protocol::util::MatchDispatchFrom;
 use agent_client_protocol::v2::schema::{
-    McpRequestId, McpServer, McpServerAcp, McpServerAcpId, MessageMcpNotification,
+    ClientCapabilities, McpRequestId, McpServer, McpServerAcp, McpServerAcpId, MessageMcpNotification,
     MessageMcpRequest, MessageMcpResponse, SessionId, ToolCallId,
 };
 use agent_client_protocol::{
@@ -23,11 +23,16 @@ pub(crate) type AttachedClient = watch::Receiver<Option<ClientLink>>;
 pub(crate) struct ClientLink {
     cx: ConnectionTo<Client>,
     pub(crate) servers: Vec<McpServer>,
+    pub(crate) skill_commands: bool,
+}
+
+pub(crate) fn invokes_skills(capabilities: &ClientCapabilities) -> bool {
+    capabilities.session.as_ref().and_then(|s| s.commands.as_ref()).is_some_and(|c| c.skill.is_some())
 }
 
 impl ClientLink {
-    pub(crate) fn new(cx: ConnectionTo<Client>, servers: Vec<McpServer>) -> Self {
-        Self { cx, servers }
+    pub(crate) fn new(cx: ConnectionTo<Client>, servers: Vec<McpServer>, skill_commands: bool) -> Self {
+        Self { cx, servers, skill_commands }
     }
 
     fn server_id(&self, name: &str) -> Option<&McpServerAcpId> {
