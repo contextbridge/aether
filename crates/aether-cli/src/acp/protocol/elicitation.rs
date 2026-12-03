@@ -110,6 +110,7 @@ fn build_scoped_elicitation_id(session_id: &SessionId, server_name: &str, elicit
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agent_client_protocol::schema::IndexMap;
     use agent_client_protocol::v2::schema::{
         ElicitationAction, ElicitationMode, ElicitationPropertySchema, ElicitationScope,
     };
@@ -276,17 +277,15 @@ mod tests {
 
     #[test]
     fn responses_convert_explicitly_and_unknown_actions_fail() {
-        let accept = CreateElicitationResponse::new(acp::ElicitationAcceptAction::new().content(
-            std::collections::BTreeMap::from([
-                ("approved".to_string(), acp::ElicitationContentValue::Boolean(true)),
-                ("count".to_string(), acp::ElicitationContentValue::Integer(3)),
-                ("name".to_string(), acp::ElicitationContentValue::String("Ada".to_string())),
-                (
-                    "tags".to_string(),
-                    acp::ElicitationContentValue::StringArray(vec!["rust".to_string(), "acp".to_string()]),
-                ),
-            ]),
-        ))
+        let accept = CreateElicitationResponse::new(acp::ElicitationAcceptAction::new().content(IndexMap::from([
+            ("approved".to_string(), acp::ElicitationContentValue::Boolean(true)),
+            ("count".to_string(), acp::ElicitationContentValue::Integer(3)),
+            ("name".to_string(), acp::ElicitationContentValue::String("Ada".to_string())),
+            (
+                "tags".to_string(),
+                acp::ElicitationContentValue::StringArray(vec!["rust".to_string(), "acp".to_string()]),
+            ),
+        ])))
         .meta(Map::from_iter([("traceId".to_string(), json!("trace-1"))]));
         let result = map_acp_elicitation_response_to_mcp(accept).unwrap();
         assert_eq!(result.action, rmcp::model::ElicitationAction::Accept);
@@ -300,10 +299,7 @@ mod tests {
             map_acp_elicitation_response_to_mcp(CreateElicitationResponse::new(ElicitationAction::Decline)).unwrap();
         assert_eq!(decline.action, rmcp::model::ElicitationAction::Decline);
 
-        let unknown = CreateElicitationResponse::new(acp::OtherElicitationAction::new(
-            "_defer",
-            std::collections::BTreeMap::new(),
-        ));
+        let unknown = CreateElicitationResponse::new(acp::OtherElicitationAction::new("_defer", IndexMap::new()));
         assert!(map_acp_elicitation_response_to_mcp(unknown).is_err());
     }
 }
