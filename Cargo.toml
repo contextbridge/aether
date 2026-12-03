@@ -16,9 +16,9 @@ pub_underscore_fields = "allow"
 
 [workspace.dependencies]
 aether-sessions = { path = "crates/aether-sessions", version = "0.4.4" }
-foxfire-acp = "0.1.7"
-foxfire-core = "0.1.8"
-foxfire-tui = "0.1.8"
+foxfire-acp = "0.1.8"
+foxfire-core = "0.1.9"
+foxfire-tui = "0.1.9"
 
 # AWS SDK
 aws-config = { version = "1.8.18", features = ["behavior-version-latest"] }
@@ -101,7 +101,7 @@ globset = "0.4"
 # Terminal UI
 clankerdiff-core = "0.10.9"
 clankerdiff-protocol = "0.10.9"
-clankerdiff-server = "0.10.9"
+clankerdiff-server = "0.10.10"
 crossterm = { version = "0.29", features = ["event-stream"] }
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache", "scrolling-regions"] }
 

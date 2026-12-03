@@ -2553,22 +2553,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "clankerdiff-remote"
-version = "0.10.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20a76b86da2151857ab688215a8332c2ab3f1dd8974a85e9a852e7dd0a09b9b1"
-dependencies = [
- "humantime",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "clankerdiff-server"
-version = "0.10.9"
+version = "0.10.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d74b584e14f0c5912243853ae0686cc05266c1a39351ebb4f887881f774d30ad"
+checksum = "3a186ddf4a4fee6386840ac4accc8bc3875c493b7098d12af2e0b3d6a91d15f0"
 dependencies = [
  "axum",
  "clankerdiff-core",
@@ -2611,9 +2599,9 @@ dependencies = [
 
 [[package]]
 name = "clankerdiff-watch"
-version = "0.10.9"
+version = "0.10.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72c2b86a46b5866c6de5ce12b7b98bd51f95fb07b4dbefa2fa40fc19b139ea05"
+checksum = "636026542534ab06ff920c7655c2e92ce27a1b16537608dc0edf15d4ac7c0c2f"
 dependencies = [
  "clankerdiff-core",
  "clankerdiff-git",
@@ -3572,9 +3560,9 @@ dependencies = [
 
 [[package]]
 name = "foxfire-acp"
-version = "0.1.7"
+version = "0.1.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0333b570a21bbaa26ad56337f64f5cdf971061f4687eb3a81bcc0cdfa157f8c2"
+checksum = "440dd7d6e1a2afa1912344cc8ac994ccd2a7db874b108061fb7b7a01967da79b"
 dependencies = [
  "agent-client-protocol",
  "base64 0.23.1",
@@ -3596,9 +3584,9 @@ dependencies = [
 
 [[package]]
 name = "foxfire-artifacts"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6aaa649273a445677c86f8de7a88d2e3239b8ffca6b0031552618c618753aed3"
+checksum = "b65e21c7ccc8694841c070d6cd2e22a4d551172c3f19ab595c62a47bbe32edd9"
 dependencies = [
  "agent-client-protocol",
  "bytes",
@@ -3612,18 +3600,18 @@ dependencies = [
 
 [[package]]
 name = "foxfire-core"
-version = "0.1.8"
+version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edbe6e88dc93da2cf5bd7799f9392c16cda415bf7f8f0bbeb9ce90defcd6a883"
+checksum = "a65009c496c7001614da25148f2c0fa33261ddf1d558e4d2cfe624b057d7c766"
 dependencies = [
  "agent-client-protocol",
  "base64 0.23.1",
  "clankerdiff-client",
  "clankerdiff-core",
- "clankerdiff-remote",
  "clankerdiff-server",
  "foxfire-acp",
  "foxfire-artifacts",
+ "foxfire-remote",
  "futures",
  "mime_guess",
  "serde",
@@ -3636,10 +3624,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "foxfire-tui"
-version = "0.1.8"
+name = "foxfire-remote"
+version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f14071a79226a8025cd6b8cb9028eef5c7a70c6987b37a7fab538e3aacc2074"
+checksum = "848c2aade9b70b0090c29fedb2f52604526da74523a7b9f789939fab969dd012"
+dependencies = [
+ "humantime",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "foxfire-tui"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4f7f8d2cb6da624dac8c2365142be708d7ee48af198019c1a2f4d394a8a1189f"
 dependencies = [
  "agent-client-protocol",
  "clankerdiff-client",
