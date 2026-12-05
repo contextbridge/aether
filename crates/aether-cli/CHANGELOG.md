@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.5](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.4...aether-agent-cli-v0.10.5) - 2026-12-05
+
+### Other
+
+- *(deps)* upgrade foxfire and clankerdiff crates ([#723](https://github.com/contextbridge/aether/pull/723))
+
 ## [0.10.4](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.3...aether-agent-cli-v0.10.4) - 2026-12-01
 
 ### Added

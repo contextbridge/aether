@@ -53,9 +53,10 @@ async fn lsp_check_errors_returns_typescript_installation_instructions_when_serv
     let error = check_index_ts(&workspace).await;
 
     assert!(error.contains("Permission denied"), "{error}");
-    assert!(error.contains("TypeScript 7 language server"), "{error}");
+    assert!(error.contains("TypeScript language server could not start"), "{error}");
     assert!(error.contains("npm install --save-dev typescript@^7"), "{error}");
     assert!(error.contains("npm install --global typescript@^7"), "{error}");
+    assert!(error.contains("npm install --global typescript-language-server typescript"), "{error}");
 }
 
 #[tokio::test]
@@ -66,7 +67,7 @@ async fn lsp_check_errors_returns_typescript_installation_instructions_when_tsc_
     let error = check_index_ts(&workspace).await;
 
     assert!(error.contains("failed to complete initialization"), "{error}");
-    assert!(error.contains("TypeScript 7 language server"), "{error}");
+    assert!(error.contains("TypeScript language server could not start"), "{error}");
     assert!(error.contains("npm install --save-dev typescript@^7"), "{error}");
 }
 
@@ -78,7 +79,7 @@ async fn typescript_workspace(script: &str, mode: u32) -> CodingWorkspace {
         .file("node_modules/.bin/tsc", script);
     let tsc = workspace.path("node_modules/.bin/tsc");
     std::fs::set_permissions(tsc, std::fs::Permissions::from_mode(mode)).expect("set tsc permissions");
-    let daemon = TestDaemon::builder(workspace.root(), LanguageId::TypeScript);
+    let daemon = TestDaemon::builder(workspace.root(), LanguageId::TypeScript).search_path(&[workspace.root()]);
     CodingWorkspace::with_daemon(workspace, daemon).await
 }
 

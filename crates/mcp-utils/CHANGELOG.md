@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.8.2](https://github.com/contextbridge/aether/compare/aether-mcp-utils-v0.8.1...aether-mcp-utils-v0.8.2) - 2026-12-05
+
+### Other
+
+- update Cargo.toml dependencies
+
 ## [0.8.1](https://github.com/contextbridge/aether/compare/aether-mcp-utils-v0.8.0...aether-mcp-utils-v0.8.1) - 2026-12-01
 
 ### Added
