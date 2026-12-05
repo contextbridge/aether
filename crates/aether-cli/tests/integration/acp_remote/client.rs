@@ -3,9 +3,8 @@ use aether_cli::client::{ClientArgs, ClientRunError, run_client};
 use agent_client_protocol::v2::schema::SessionId;
 use agent_client_protocol::v2::schema::{CloseSessionRequest, PromptRequest};
 use clap::Parser;
-use foxfire_acp::websocket;
+use foxfire_acp::websocket::{self, Endpoint};
 use foxfire_core::connection::{Connection, Session};
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::handshake::server::Request;
 
 #[derive(Parser)]
@@ -37,14 +36,10 @@ fn remote_client_parser_defaults_and_overrides() {
     .args;
     assert_eq!(args.session.as_deref(), Some("saved"));
     assert_eq!(args.log_dir.as_deref(), Some(std::path::Path::new("/tmp/client-logs")));
-    let request = args.connection_request().unwrap();
-    assert_eq!(request.uri().scheme_str(), Some("wss"));
-    assert_eq!(request.uri().path_and_query().unwrap().as_str(), "/acp?target=build");
-    let values: Vec<_> = request.headers().get_all("x-test").iter().collect();
-    assert_eq!(values.len(), 2);
-    assert_eq!(values[0], "one:two");
-    assert_eq!(values[1], "three");
-    assert!(values.iter().all(|value| value.is_sensitive()));
+    let endpoint = args.endpoint().unwrap();
+    assert_eq!(endpoint.url, "wss://example.com/acp?target=build");
+    let header = |value: &str| ("X-Test".to_string(), value.to_string());
+    assert_eq!(endpoint.headers, [header("one:two"), header("three")]);
 }
 
 #[tokio::test]
@@ -66,12 +61,12 @@ async fn remote_client_reports_occupied_server_without_disturbing_owner() {
         let id = inserted.session_id().clone();
         let server = harness.serve_websocket().await;
         let args = ClientCli::try_parse_from(["client", &server.url()]).unwrap().args;
-        let session = open_remote(args.connection_request().unwrap(), None).await;
+        let session = open_remote(&args.endpoint().unwrap(), None).await;
         assert_eq!(*session.session_id(), id);
         assert!(matches!(run_client(args).await, Err(ClientRunError::ServerOccupied)));
         session.client().handle.request(PromptRequest::new(id.clone(), vec!["hello".into()])).await.unwrap();
         harness.until_detached(session.client().handle.disconnect()).await;
-        let session = open_remote(server.url(), None).await;
+        let session = open_remote(&Endpoint::new(server.url()), None).await;
         assert_eq!(*session.session_id(), id);
         harness.until_detached(session.client().handle.disconnect()).await;
         server.shutdown().await;
@@ -84,12 +79,12 @@ async fn remote_client_reports_occupied_server_without_disturbing_owner() {
 async fn remote_client_fresh_startup_then_live_and_saved_resume() {
     AcpTestHarness::run(|mut harness| async move {
         let server = harness.serve_websocket().await;
-        let session = open_remote(server.url(), None).await;
+        let session = open_remote(&Endpoint::new(server.url()), None).await;
         let id = session.session_id().clone();
         assert_eq!(session.working_dir(), std::path::Path::new("/tmp"));
         harness.until_detached(session.client().handle.disconnect()).await;
         for saved in [false, true] {
-            let session = open_remote(server.url(), saved.then(|| id.clone())).await;
+            let session = open_remote(&Endpoint::new(server.url()), saved.then(|| id.clone())).await;
             assert_eq!(*session.session_id(), id);
             if !saved {
                 session.client().handle.request(CloseSessionRequest::new(id.clone())).await.unwrap();
@@ -120,7 +115,7 @@ async fn remote_client_handshake_transmits_headers_path_and_query() {
     });
     let args =
         ClientCli::try_parse_from(["client", &url, "-H", "X-Test: one:two", "-H", "X-Test: three"]).unwrap().args;
-    let (_socket, _) = tokio_tungstenite::connect_async(args.connection_request().unwrap()).await.unwrap();
+    websocket::connect(&args.endpoint().unwrap()).await.unwrap();
     let _peer = peer.await.unwrap();
 }
 
@@ -141,7 +136,7 @@ async fn remote_client_handshake_errors_do_not_expose_headers() {
     peer.await.unwrap();
 }
 
-async fn open_remote(request: impl IntoClientRequest, session: Option<SessionId>) -> Session {
-    let transport = websocket::connect(request.into_client_request().unwrap()).await.unwrap();
+async fn open_remote(endpoint: &Endpoint, session: Option<SessionId>) -> Session {
+    let transport = websocket::connect(endpoint).await.unwrap();
     Connection::connect_to(foxfire_tui::client_info(), transport).await.unwrap().open_remote(session).await.unwrap()
 }

@@ -39,7 +39,7 @@ dependencies = [
 
 [[package]]
 name = "aether-agent-cli"
-version = "0.10.4"
+version = "0.10.5"
 dependencies = [
  "aether-agent-cli",
  "aether-agent-core",
@@ -86,7 +86,7 @@ dependencies = [
 
 [[package]]
 name = "aether-agent-core"
-version = "0.10.4"
+version = "0.10.5"
 dependencies = [
  "aether-agent-core",
  "aether-auth",
@@ -153,7 +153,7 @@ dependencies = [
 
 [[package]]
 name = "aether-evals"
-version = "0.6.4"
+version = "0.6.5"
 dependencies = [
  "aether-agent-core",
  "aether-llm",
@@ -172,7 +172,7 @@ dependencies = [
 
 [[package]]
 name = "aether-llm"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "aether-auth",
  "aether-doctest",
@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "aether-llm-codegen"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "aether-utils",
  "foxfire-acp",
@@ -224,7 +224,7 @@ dependencies = [
 
 [[package]]
 name = "aether-mcp-servers"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "aether-agent-core",
  "aether-auth",
@@ -258,7 +258,7 @@ dependencies = [
 
 [[package]]
 name = "aether-mcp-utils"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "aether-auth",
  "agent-client-protocol",
@@ -285,7 +285,7 @@ dependencies = [
 
 [[package]]
 name = "aether-project"
-version = "0.6.4"
+version = "0.6.5"
 dependencies = [
  "aether-agent-core",
  "aether-doctest",
@@ -303,7 +303,7 @@ dependencies = [
 
 [[package]]
 name = "aether-schemas"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "aether-agent-cli",
  "aether-agent-core",
@@ -325,7 +325,7 @@ dependencies = [
 
 [[package]]
 name = "aether-sessions"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "aether-agent-core",
  "aether-llm",
@@ -345,7 +345,7 @@ dependencies = [
 
 [[package]]
 name = "aether-telemetry"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "aether-agent-core",
  "aether-llm",
@@ -437,9 +437,9 @@ dependencies = [
 
 [[package]]
 name = "agent-client-protocol"
-version = "5.0.0"
+version = "5.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80ce60ce096020c2d0aa10445bc27b8856109e288abaf564ab517031ae819d69"
+checksum = "e2889673b9bc92e57857cb780f5431b684840c78a95a8edaa4afc00293d10dda"
 dependencies = [
  "agent-client-protocol-derive",
  "agent-client-protocol-schema",
@@ -462,9 +462,9 @@ dependencies = [
 
 [[package]]
 name = "agent-client-protocol-derive"
-version = "5.0.0"
+version = "5.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a12951a4e9a163a9384dec4e5681bd774c0fdb3871c5ed1deb7b44bc630df17a"
+checksum = "28022fad62329e9d350c3ddf818b6966b91196ef948e772d9a4d27f441f955f3"
 dependencies = [
  "quote",
  "syn 3.0.9",
@@ -472,9 +472,9 @@ dependencies = [
 
 [[package]]
 name = "agent-client-protocol-rmcp"
-version = "5.0.0"
+version = "5.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a77e8a7e0924d7f3c3a2d0c718db17170aeed6282975e52279fa2967734d002e"
+checksum = "69c1f41e19fc3d8f45a048ff426df525f415c9edd115599d8e65d6be9af85fbd"
 dependencies = [
  "agent-client-protocol",
  "futures",
@@ -489,17 +489,19 @@ dependencies = [
 
 [[package]]
 name = "agent-client-protocol-schema"
-version = "1.15.1"
+version = "1.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1b2316d2cd561917bc2c16e3c64771c77e24363b56d40b58fdad091d02059992"
+checksum = "650e76dae0c8d3e772acb35184e6dd4defa0e15e130c96bf4c4586597f1f2d91"
 dependencies = [
  "anyhow",
  "derive_more",
+ "indexmap 2.14.2",
  "schemars 1.2.3",
  "serde",
  "serde_json",
  "serde_with",
  "strum",
+ "uuid",
 ]
 
 [[package]]
@@ -2419,9 +2421,9 @@ dependencies = [
 
 [[package]]
 name = "clankerdiff-client"
-version = "0.10.1"
+version = "0.10.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7891a204f842a6acfe4acdc31b4f4675fb4ac8e73a9da3e07ca7d09e49ff3978"
+checksum = "73fb17b25fad1356d2806789de72c7f525012f6db4499a2c8d8e9a16e863ade6"
 dependencies = [
  "async-channel",
  "clankerdiff-core",
@@ -2440,9 +2442,9 @@ dependencies = [
 
 [[package]]
 name = "clankerdiff-core"
-version = "0.10.1"
+version = "0.10.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "62f43b708544664fbc248edd7fc4181c6ba40aaff705c44fa67b3b274207d1ec"
+checksum = "1b16b35bcc4a9cb596c90c8a3e5655152f422356fdf27cc3c5d6c42c9919acac"
 dependencies = [
  "clankerdiff-fingerprint",
  "clankerdiff-ui-core",
@@ -2454,9 +2456,9 @@ dependencies = [
 
 [[package]]
 name = "clankerdiff-fingerprint"
-version = "0.10.1"
+version = "0.10.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ac0c6d704984ecbc00b598908f5e100a6de43578ba7bc9e75b8b9504ef9201f"
+checksum = "97e117bc617b9379b141f650fae36df54e0f0a9b0a67482bb32d068af2a94e5e"
 dependencies = [
  "blake3",
  "serde",
@@ -2464,10 +2466,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "clankerdiff-git"
-version = "0.10.1"
+name = "clankerdiff-fswatch"
+version = "0.10.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "166880a3aa94758d7b7af62fe846355fef060cccc39e2d97715abb30509dc8d7"
+checksum = "a4dbbd0509bd2311446af0bc0a3b69d872c08f7490c026ac6d815b4f2b72c71c"
+dependencies = [
+ "ignore",
+ "notify",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "clankerdiff-git"
+version = "0.10.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f77075908b4bde5a3d84dfb1ed86987306136ed0c91d3a488e8d7a1cd8c24b1"
 dependencies = [
  "clankerdiff-core",
  "thiserror 2.0.21",
@@ -2476,17 +2490,17 @@ dependencies = [
 
 [[package]]
 name = "clankerdiff-lspd"
-version = "0.10.1"
+version = "0.10.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63034731af3bde56337b2d6f4480a44d8024f4d004fc8ff4167bda1c2069f6b0"
+checksum = "7c97408ebc28ce66a533f85813af6f6a615e721f546593bd8a535904009b4d13"
 dependencies = [
+ "clankerdiff-fswatch",
  "clap",
  "futures",
  "globset",
  "ignore",
  "lsp-types",
- "nix 0.31.3",
- "notify",
+ "nix 0.32.0",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -2501,9 +2515,9 @@ dependencies = [
 
 [[package]]
 name = "clankerdiff-markdown"
-version = "0.10.1"
+version = "0.10.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "22e81378a10eae4d2f461101960dc9e7ca3e6abd94cb62d436fe25684370394e"
+checksum = "578c6a540e4b09205f1743ffa843df44034ea80e0a267a0988210a72e76b6975"
 dependencies = [
  "clankerdiff-core",
  "clankerdiff-fingerprint",
@@ -2514,9 +2528,9 @@ dependencies = [
 
 [[package]]
 name = "clankerdiff-protocol"
-version = "0.10.1"
+version = "0.10.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cfa8d88977819a87e496c559595a3bde539a485cbd8391861d4bf881fd2b086c"
+checksum = "2fd0658d1ac94f043292f34df0cc244a5ec23cf498d8d4a8b6f512a10c186089"
 dependencies = [
  "async-channel",
  "clankerdiff-core",
@@ -2529,9 +2543,9 @@ dependencies = [
 
 [[package]]
 name = "clankerdiff-ratatui"
-version = "0.10.1"
+version = "0.10.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "13fa6550193e00bc0ed573769bff547fb557f9e11fad758af5cc9e7270a22758"
+checksum = "3b2dda11039b2d61d7bd361a21c72b670c7d63565406e1ffb9a2710862b95fa3"
 dependencies = [
  "bitflags 2.13.2",
  "clankerdiff-client",
@@ -2551,22 +2565,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "clankerdiff-remote"
-version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c8ba0a6f703dee3368e154516609988799404f0352c3b5a55480dcd0e2efd9c"
-dependencies = [
- "humantime",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "clankerdiff-server"
-version = "0.10.1"
+version = "0.10.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edee0bd6ea8bdb42696b76c7f0d2d6d64af7fac8cca5d7ff189a661f19c640fd"
+checksum = "b92712a2a220593b1840890e0dfc2733c42e5cf168410b89dc4877a9c0d39943"
 dependencies = [
  "axum",
  "clankerdiff-core",
@@ -2583,9 +2585,9 @@ dependencies = [
 
 [[package]]
 name = "clankerdiff-symbols"
-version = "0.10.1"
+version = "0.10.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb0f4d3c6a4fd5f1e6e969550ddcf717a830895d4f993b35777c5f70277005cd"
+checksum = "e59656ca9872d87ce0487a90a1d94ca76b32736e2459af65e0ffe456f147fb76"
 dependencies = [
  "clankerdiff-core",
  "rouge-syntax",
@@ -2593,9 +2595,9 @@ dependencies = [
 
 [[package]]
 name = "clankerdiff-ui-core"
-version = "0.10.1"
+version = "0.10.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "acfa8aaccaab4e5fa081345f29f795b2c6c15ebd5536078d6d629ad28baba159"
+checksum = "f70d28b7e4b02e699c6fc6c145bfc4f86ebc49cee62f8b7c47b0de67b5d6ad86"
 dependencies = [
  "arborium-theme",
  "clankerdiff-fingerprint",
@@ -2609,14 +2611,14 @@ dependencies = [
 
 [[package]]
 name = "clankerdiff-watch"
-version = "0.10.1"
+version = "0.10.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "29ec49f05a979b59a5123340de36faab1b55fdcd4b37dde244e6fee84d99f80c"
+checksum = "07f09349b5a2bfced9f7ee49a24ec0c18ab52323eeeec598206e1af0ecd36bb7"
 dependencies = [
  "clankerdiff-core",
+ "clankerdiff-fswatch",
  "clankerdiff-git",
  "ignore",
- "notify",
  "thiserror 2.0.21",
  "tokio",
 ]
@@ -3570,36 +3572,58 @@ dependencies = [
 
 [[package]]
 name = "foxfire-acp"
-version = "0.1.0"
+version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d51f58bf17b549e01529853987f79b2b6f3026ae5cb85b19064dbd232c883c44"
+checksum = "ceff67b2045c2d8466c70a0f774aebe22d587119c6a77cd1b8bc9f16f8c5d964"
 dependencies = [
  "agent-client-protocol",
+ "base64 0.23.1",
+ "bytes",
  "clankerdiff-protocol",
  "futures",
+ "gloo-net",
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite 0.30.0",
  "tokio-util",
  "tracing",
+ "wasm-bindgen-futures",
+]
+
+[[package]]
+name = "foxfire-artifacts"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "681305bc1dabfaa99b5317b039b62b3b0cc7354af28122e75e3bcf8f5b173f71"
+dependencies = [
+ "agent-client-protocol",
+ "bytes",
+ "foxfire-acp",
+ "futures",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
 name = "foxfire-core"
-version = "0.1.0"
+version = "0.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5d01e989d7847ee8e039ada10f73009fd9d1797e755b0201fbcbeaa454ada853"
+checksum = "989e9cc7e27889c2cfceee2d13e7e867007216388ada6f4e941f2a3a1bc4737b"
 dependencies = [
  "agent-client-protocol",
  "base64 0.23.1",
  "clankerdiff-client",
  "clankerdiff-core",
- "clankerdiff-remote",
  "clankerdiff-server",
  "foxfire-acp",
+ "foxfire-artifacts",
+ "foxfire-remote",
  "futures",
  "mime_guess",
  "serde",
@@ -3612,10 +3636,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "foxfire-tui"
+name = "foxfire-remote"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d3c5ea2141c3d59f881698221dad667dbb0ea96c205b3259542b82159ef2007"
+checksum = "848c2aade9b70b0090c29fedb2f52604526da74523a7b9f789939fab969dd012"
+dependencies = [
+ "humantime",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "foxfire-tui"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68b22aca3639e8472db0f90c92fd193aa0c4b87c40749595116436d972a71a41"
 dependencies = [
  "agent-client-protocol",
  "clankerdiff-client",
@@ -3890,6 +3926,8 @@ dependencies = [
  "http",
  "js-sys",
  "pin-project",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -3915,6 +3953,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4202275d95a142fa209a1e35e91c250a710c5600731372cd3464a39ed01573d6"
 dependencies = [
  "js-sys",
+ "serde",
+ "serde_json",
  "wasm-bindgen",
  "web-sys",
 ]
@@ -4960,9 +5000,9 @@ dependencies = [
 
 [[package]]
 name = "linkify"
-version = "0.10.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1dfa36d52c581e9ec783a7ce2a5e0143da6237be5811a0b3153fedfdbe9f780"
+checksum = "19ddb16a872aaef460efdefe77da5f20e12226d220580952710c4a9d60e1aa7c"
 dependencies = [
  "memchr",
 ]
@@ -5214,6 +5254,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nix"
+version = "0.32.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
+dependencies = [
+ "bitflags 2.13.2",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
+]
+
+[[package]]
 name = "nom"
 version = "7.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5234,9 +5286,9 @@ dependencies = [
 
 [[package]]
 name = "notify"
-version = "8.2.1"
+version = "9.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82f812702fbc75d35416d3f884e04925be7e9498f4eceea2e24ba34559284674"
+checksum = "5482d5bd11b91a337521980e5d52fe115bdccfb4c217099daaf0abd69159dc4e"
 dependencies = [
  "bitflags 2.13.2",
  "inotify",
@@ -5249,13 +5301,14 @@ dependencies = [
  "objc2-core-services",
  "walkdir",
  "windows-sys 0.61.2",
+ "xxhash-rust",
 ]
 
 [[package]]
 name = "notify-types"
-version = "2.1.0"
+version = "2.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42b8cfee0e339a0337359f3c88165702ac6e600dc01c0cc9579a92d62b08477a"
+checksum = "cbd044e85df3d939d8e32a1c35a3b737c7d0a4eeb7acd737bd207644e00f4e5f"
 dependencies = [
  "bitflags 2.13.2",
 ]
@@ -6569,9 +6622,9 @@ dependencies = [
 
 [[package]]
 name = "rouge-markdown"
-version = "0.1.0"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4f150278ec657e46782a5277fb3239762a71f121b677ebd394ae86050841085e"
+checksum = "a646d98f163c3d68d17c30e15ad75ac0d88ea86dd9455bba2a5a24678a68e176"
 dependencies = [
  "linkify",
  "pulldown-cmark",
@@ -6582,9 +6635,9 @@ dependencies = [
 
 [[package]]
 name = "rouge-syntax"
-version = "0.1.0"
+version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b25bb3b9980fd8b039cb489697de1d051f1d7d8709a6093ada2fec5cec43826d"
+checksum = "8c6f8cdb3baecc769072fd745cde932d48d80f305dee9da71b74d0b71d78374b"
 dependencies = [
  "arborium-asm",
  "arborium-bash",
@@ -6657,9 +6710,9 @@ dependencies = [
 
 [[package]]
 name = "rouge-theme"
-version = "0.1.0"
+version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8c99a1b2766274eeaae615e4fa7de5854e9678dadd91f604feaa708be84fc72"
+checksum = "4391a5a7f0ef8d51f01398bf246842a96e6dc9472157a8031c7aa43dfb6d0167"
 dependencies = [
  "serde",
 ]
@@ -6881,6 +6934,7 @@ checksum = "ab508826f74a77ca9d5aba6ff19b522583ee3eaf28a19384ff3d0e5835fadf6e"
 dependencies = [
  "chrono",
  "dyn-clone",
+ "indexmap 2.14.2",
  "ref-cast",
  "schemars_derive",
  "serde",
@@ -9010,6 +9064,12 @@ name = "xmlparser"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "66fee0b777b0f5ac1c69bb06d361268faafa61cd4682ae064a171c16c433e9e4"
+
+[[package]]
+name = "xxhash-rust"
+version = "0.8.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
 
 [[package]]
 name = "yaml_serde"

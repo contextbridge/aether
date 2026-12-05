@@ -209,8 +209,8 @@ importers:
   packages/aether-sdk:
     dependencies:
       '@aether-agent/cli':
-        specifier: ^0.10.3
-        version: 0.10.3
+        specifier: ^0.10.5
+        version: 0.10.5
       '@agentclientprotocol/sdk':
         specifier: ^2.4.0
         version: 2.4.0(zod@4.6.7)
@@ -324,8 +324,8 @@ importers:
 
 packages:
 
-  '@aether-agent/cli@0.10.3':
-    resolution: {integrity: sha512-xQqguSl8BIPcdJoIWvwSN2GY7WOp6NtVquv2EWH9n5boDSQzjOMUmZhjF751nncHq2bI2Q3/MFuMH4HrpXxGGw==}
+  '@aether-agent/cli@0.10.5':
+    resolution: {integrity: sha512-TLXBoory+hGgwN9fwo/Bd9knj2UaolToG455A+zqFGLSatvt0UQXhclDAcxrDE6n3APXIWf0n23unTqvo87C+Q==}
     engines: {node: '>=14.18', npm: '>=6'}
     hasBin: true
 
@@ -2404,8 +2404,8 @@ packages:
     resolution: {integrity: sha512-piICUB6ei4IlTv1+653yq5+KoqfBYmj9bw6LqXoOneTMDXk5nM1qt12mFW1caG3LlJXEKW1Bp0WggEmIfQB34g==}
     engines: {node: '>= 14'}
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   crossws@0.3.5:
@@ -4624,7 +4624,7 @@ packages:
 
 snapshots:
 
-  '@aether-agent/cli@0.10.3':
+  '@aether-agent/cli@0.10.5':
     dependencies:
       detect-libc: 2.1.2
 
@@ -5512,7 +5512,7 @@ snapshots:
       ajv-formats: 3.0.1
       content-type: 1.0.5
       cors: 2.8.6
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       eventsource: 3.0.7
       eventsource-parser: 3.1.1
       express: 5.3.0
@@ -6645,7 +6645,7 @@ snapshots:
       crc-32: 1.2.2
       readable-stream: 4.8.0
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
