@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.3](https://github.com/contextbridge/aether/compare/aether-llm-codegen-v0.3.2...aether-llm-codegen-v0.3.3) - 2026-12-05
+
+### Other
+
+- update Cargo.toml dependencies
+
+## [0.3.2](https://github.com/contextbridge/aether/compare/aether-llm-codegen-v0.3.1...aether-llm-codegen-v0.3.2) - 2026-12-01
+
+### Fixed
+
+- *(llm)* raise Codex GPT-6 context defaults to 500k ([#701](https://github.com/contextbridge/aether/pull/701))
+
 ## [0.3.1](https://github.com/contextbridge/aether/compare/aether-llm-codegen-v0.3.0...aether-llm-codegen-v0.3.1) - 2026-11-23
 
 ### Fixed

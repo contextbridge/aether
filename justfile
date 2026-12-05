@@ -117,7 +117,7 @@ build-sandbox TAG="aether-sandbox:latest":
 # Install aether-cli and foxfire binaries locally
 install:
     cargo install --path crates/aether-cli --force
-    cargo install foxfire --version 0.1.0 --locked --force
+    cargo install foxfire --version 0.1.9 --locked --force
     cargo sweep --installed
 
 # Preview the release PR release-plz would open against main

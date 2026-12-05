@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.5](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.4...aether-agent-cli-v0.10.5) - 2026-12-05
+
+### Other
+
+- *(deps)* upgrade foxfire and clankerdiff crates ([#723](https://github.com/contextbridge/aether/pull/723))
+
+## [0.10.4](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.3...aether-agent-cli-v0.10.4) - 2026-12-01
+
+### Added
+
+- mcp over acp, live tool list updates and auth challenges ([#708](https://github.com/contextbridge/aether/pull/708))
+- serve and load skills through the MCP skills extension ([#705](https://github.com/contextbridge/aether/pull/705))
+- *(llm)* send Responses turns over WebSocket for OpenAI and Codex ([#702](https://github.com/contextbridge/aether/pull/702))
+- *(acp)* report MCP tool kinds live and on replay ([#699](https://github.com/contextbridge/aether/pull/699))
+
+### Fixed
+
+- *(mcp)* preserve the prompt prefix during reconnects ([#718](https://github.com/contextbridge/aether/pull/718))
+
+### Other
+
+- remove the artifact review mcp server ([#707](https://github.com/contextbridge/aether/pull/707))
+
 ## [0.10.3](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.2...aether-agent-cli-v0.10.3) - 2026-11-23
 
 ### Added

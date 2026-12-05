@@ -436,9 +436,9 @@ impl SessionActor {
                         .send(Err(Error::invalid_params().data("live session cwd and MCP servers cannot be changed")));
                     return;
                 }
-                self.client.send_replace(Some(ClientLink::new(connection, &mcp_servers)));
+                let previous = self.client.send_replace(Some(ClientLink::new(connection, &mcp_servers)));
                 self.mcp_servers = mcp_servers;
-                self.reconnect_client_servers().await;
+                self.reconnect_client_servers(previous.as_ref()).await;
                 self.reset_idle_deadline();
                 if replay {
                     replay_to_client(&self.transcript, &self.io);
@@ -632,12 +632,12 @@ impl SessionActor {
         }
     }
 
-    async fn reconnect_client_servers(&mut self) {
-        let hosted = self.mcp_servers.iter().filter_map(|server| match server {
-            acp::McpServer::Acp(server) => Some(&server.name),
+    async fn reconnect_client_servers(&mut self, previous: Option<&ClientLink>) {
+        let changed = self.mcp_servers.iter().filter_map(|server| match server {
+            acp::McpServer::Acp(server) if !previous.is_some_and(|link| link.hosts(server)) => Some(&server.name),
             _ => None,
         });
-        for server in hosted {
+        for server in changed {
             for runtime in self.runtimes.values() {
                 if let Err(error) = runtime.mcp().reconnect(server).await {
                     warn!(%error, server, "Failed to reconnect client MCP server");

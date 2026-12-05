@@ -1,6 +1,7 @@
 use agent_client_protocol::util::MatchDispatchFrom;
 use agent_client_protocol::v2::schema::{
-    McpRequestId, McpServer, McpServerAcpId, MessageMcpNotification, MessageMcpRequest, MessageMcpResponse,
+    McpRequestId, McpServer, McpServerAcp, McpServerAcpId, MessageMcpNotification, MessageMcpRequest,
+    MessageMcpResponse,
 };
 use agent_client_protocol::{
     Client, ConnectionTo, Dispatch, DynamicHandlerGuard, Error, HandleDispatchFrom, Handled, RequestCancellationHandle,
@@ -38,6 +39,10 @@ impl ClientLink {
 
     pub(crate) fn cx(&self) -> &ConnectionTo<Client> {
         &self.cx
+    }
+
+    pub(crate) fn hosts(&self, server: &McpServerAcp) -> bool {
+        self.servers.get(&server.name) == Some(&server.server_id)
     }
 }
 

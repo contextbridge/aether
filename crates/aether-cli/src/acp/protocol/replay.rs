@@ -1,6 +1,7 @@
 use crate::acp::session::actor::SessionIo;
 use aether_core::events::{AgentEvent, CompactionId, ContextEvent};
 use aether_sessions::{SessionEvent, UserEvent};
+use agent_client_protocol::schema::MaybeUndefined;
 use agent_client_protocol::v2::schema::{CompactionStatus, CompactionUpdate, SessionUpdate};
 use std::collections::HashMap;
 
@@ -17,7 +18,9 @@ pub(crate) fn replay_to_client(events: &[SessionEvent], io: &SessionIo) {
                     map_agent_event_to_notification(message, NotificationMode::Replay)
                 && matches!(
                     update.status,
-                    CompactionStatus::Completed | CompactionStatus::Failed | CompactionStatus::Cancelled
+                    MaybeUndefined::Value(
+                        CompactionStatus::Completed | CompactionStatus::Failed | CompactionStatus::Cancelled
+                    )
                 )
             {
                 entry.1 = Some(update);
