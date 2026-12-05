@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.5](https://github.com/contextbridge/aether/compare/aether-mcp-servers-v0.9.4...aether-mcp-servers-v0.9.5) - 2026-12-05
+
+### Other
+
+- *(deps)* upgrade Foxfire and ClankerDiff crates ([#727](https://github.com/contextbridge/aether/pull/727))
+
 ## [0.9.4](https://github.com/contextbridge/aether/compare/aether-mcp-servers-v0.9.3...aether-mcp-servers-v0.9.4) - 2026-12-01
 
 ### Added
