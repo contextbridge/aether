@@ -150,6 +150,10 @@ pub(crate) struct ResponsesErrorEvent {
 pub(super) const LOST_CONTINUATION_CODES: [&str; 2] =
     ["previous_response_not_found", "websocket_connection_limit_reached"];
 
+const SERVER_CODES: [&str; 4] = ["server_error", "capacity_exceeded", "overloaded", "service_unavailable"];
+
+const RATE_LIMIT_CODES: [&str; 2] = ["rate_limit_exceeded", "throttling"];
+
 #[cfg(any(feature = "bedrock", test))]
 pub(crate) fn decode_responses() -> impl FnMut(String, &mut StreamAssembler<u32>) -> Result<Vec<LlmResponse>> {
     let mut started = false;
@@ -158,8 +162,8 @@ pub(crate) fn decode_responses() -> impl FnMut(String, &mut StreamAssembler<u32>
 
 fn map_responses_error(code: Option<String>, message: String, fallback: ProviderErrorKind) -> ProviderError {
     let kind = match code.as_deref() {
-        Some("server_error") => ProviderErrorKind::Server,
-        Some("rate_limit_exceeded") => ProviderErrorKind::RateLimit,
+        Some(code) if SERVER_CODES.contains(&code) => ProviderErrorKind::Server,
+        Some(code) if RATE_LIMIT_CODES.contains(&code) => ProviderErrorKind::RateLimit,
         Some(code) if LOST_CONTINUATION_CODES.contains(&code) => ProviderErrorKind::StreamInterrupted,
         _ => fallback,
     };
@@ -477,6 +481,8 @@ mod tests {
             (Some("invalid_api_key"), Some(401), Authentication),
             (Some("invalid_stream_id"), Some(400), Api),
             (Some("server_error"), Some(500), Server),
+            (Some("capacity_exceeded"), Some(200), Server),
+            (Some("bogus"), Some(200), Api),
             (Some("previous_response_not_found"), Some(400), StreamInterrupted),
             (Some("websocket_connection_limit_reached"), Some(400), StreamInterrupted),
         ] {
@@ -497,6 +503,10 @@ mod tests {
         for (code, kind, retryable) in [
             (Some("server_error"), ProviderErrorKind::Server, true),
             (Some("rate_limit_exceeded"), ProviderErrorKind::RateLimit, true),
+            (Some("capacity_exceeded"), ProviderErrorKind::Server, true),
+            (Some("overloaded"), ProviderErrorKind::Server, true),
+            (Some("service_unavailable"), ProviderErrorKind::Server, true),
+            (Some("throttling"), ProviderErrorKind::RateLimit, true),
             (Some("invalid_prompt"), ProviderErrorKind::Api, false),
             (Some("bogus"), ProviderErrorKind::Api, false),
             (None, ProviderErrorKind::Api, false),

@@ -356,6 +356,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn http_200_failed_capacity_exceeded_is_retryable_with_diagnostics() {
+        let spec =
+            ResponseSpec::sse(include_str!("../../../tests/fixtures/openai_responses/05_failed_capacity_exceeded.sse"))
+                .with_header("x-amzn-requestid", "amzn-req-456");
+        let mut server = CaptureServer::start_with_spec(spec).await;
+        let provider = mantle_provider(&server).await;
+
+        let responses = provider.stream_response(&hello_context()).collect::<Vec<_>>().await;
+        let _ = server.captured().await;
+
+        assert!(!responses.iter().any(|r| matches!(r, Ok(crate::LlmResponse::Done { .. }))));
+        let err = responses.iter().find_map(|r| r.as_ref().err()).expect("expected a failure");
+        assert!(err.is_retryable(), "capacity_exceeded must be retryable: {err:?}");
+        let provider_error = err.provider().expect("expected provider error");
+        assert_eq!(provider_error.kind, crate::ProviderErrorKind::Server);
+        assert_eq!(provider_error.code.as_deref(), Some("capacity_exceeded"));
+        assert_eq!(provider_error.http_status, Some(200));
+        assert_eq!(provider_error.request_id.as_deref(), Some("amzn-req-456"));
+    }
+
+    #[tokio::test]
     async fn failed_event_with_unknown_code_is_terminal_without_done() {
         let body = "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"r1\"}}\n\nevent: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"invalid_prompt\",\"message\":\"bad prompt\"}}}\n\n";
         let mut server = CaptureServer::start_with_response(body).await;
