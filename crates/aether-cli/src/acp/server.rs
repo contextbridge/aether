@@ -176,7 +176,6 @@ impl AcpServer {
     }
 }
 
-#[expect(clippy::result_large_err, reason = "tungstenite's handshake callback requires an HTTP error response")]
 async fn serve_connection(socket: TcpStream, peer: SocketAddr, guard: Option<ClientGuard>, stop: CancellationToken) {
     let handshake = tokio::select! {
         biased;
