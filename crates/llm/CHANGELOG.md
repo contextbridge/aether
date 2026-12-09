@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.10.5](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.4...aether-llm-v0.10.5) - 2026-12-09
+
+### Fixed
+
+- *(llm)* retry capacity_exceeded responses failures ([#735](https://github.com/contextbridge/aether/pull/735))
+
 ## [0.10.4](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.3...aether-llm-v0.10.4) - 2026-12-05
 
 ### Other
