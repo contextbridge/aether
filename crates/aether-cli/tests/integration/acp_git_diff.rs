@@ -53,12 +53,9 @@ async fn git_diff_refresh_tracks_scope_and_reports_status_ref() {
         let _ = next_event(&mut harness).await;
 
         send(&harness, "s1", ClientCommand::SetTarget(DiffScope::Staged.into()));
-        let Event::Document(update) = next_event(&mut harness).await else {
-            panic!("set scope must publish a document");
-        };
+        let update = command_document(&mut harness).await;
         assert_eq!(update.target, DiffScope::Staged.into());
         assert!(changed_paths(&update).iter().any(|path| path == "committed.txt"), "staged change must be visible");
-        assert!(matches!(next_event(&mut harness).await, Event::RequestResult(Ok(()))));
 
         let status = harness
             .client_cx
@@ -86,13 +83,11 @@ async fn git_diff_apply_stage_commit_reaches_clean_tree() {
         let _ = next_event(&mut harness).await;
 
         send(&harness, "s1", ClientCommand::Apply(RepositoryAction::StageAll));
-        let Event::Document(_) = next_event(&mut harness).await else { panic!("staging must publish") };
-        assert!(matches!(next_event(&mut harness).await, Event::RequestResult(Ok(()))));
+        command_document(&mut harness).await;
 
         send(&harness, "s1", ClientCommand::Apply(RepositoryAction::Commit { message: "update".to_string() }));
-        let Event::Document(update) = next_event(&mut harness).await else { panic!("commit must publish") };
+        let update = command_document(&mut harness).await;
         assert!(update.files.is_empty(), "committed tree must be clean");
-        assert!(matches!(next_event(&mut harness).await, Event::RequestResult(Ok(()))));
     })
     .await;
 }
@@ -172,6 +167,22 @@ fn send(harness: &AcpTestHarness, session_id: &str, command: ClientCommand) {
 
 async fn next_event(harness: &mut AcpTestHarness) -> Event<DocumentUpdate> {
     harness.peer.next_git_diff_notification().await.event
+}
+
+/// Returns the last document published before a command's successful result.
+/// The repository watcher can publish its own documents while a command runs.
+async fn command_document(harness: &mut AcpTestHarness) -> DocumentUpdate {
+    let mut document = None;
+    loop {
+        match next_event(harness).await {
+            Event::Document(update) => document = Some(update),
+            Event::RequestResult(result) => {
+                result.expect("command succeeds");
+                return document.expect("command must publish a document before its result");
+            }
+            _ => {}
+        }
+    }
 }
 
 fn changed_paths(update: &DocumentUpdate) -> Vec<String> {
