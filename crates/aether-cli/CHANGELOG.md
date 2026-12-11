@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.8](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.7...aether-agent-cli-v0.10.8) - 2026-12-11
+
+### Added
+
+- *(llm)* update models and add gpt-6.3-astra to codex provider ([#744](https://github.com/contextbridge/aether/pull/744))
+
 ## [0.10.7](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.6...aether-agent-cli-v0.10.7) - 2026-12-11
 
 ### Fixed
