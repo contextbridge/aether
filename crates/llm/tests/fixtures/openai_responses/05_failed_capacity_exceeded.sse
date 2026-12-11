@@ -1,0 +1,6 @@
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_capacity_1","object":"response","created_at":1775538878,"status":"in_progress","model":"openai.gpt-6-luna"},"sequence_number":0}
+
+event: response.failed
+data: {"type":"response.failed","response":{"id":"resp_capacity_1","object":"response","status":"failed","error":{"code":"capacity_exceeded","message":"Model capacity is unavailable."}},"sequence_number":1}
+

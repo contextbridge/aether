@@ -9,4 +9,17 @@ runs:
       run: |
         set -euo pipefail
         sudo apt-get update
+        # Some runner images ship without Ubuntu archive sources, leaving only packages.microsoft.com.
+        if ! apt-cache show mold > /dev/null 2>&1; then
+          echo "::warning::Runner image has no Ubuntu archive sources; adding archive.ubuntu.com"
+          . /etc/os-release
+          sudo tee /etc/apt/sources.list.d/ci-ubuntu-archive.sources > /dev/null <<EOF
+        Types: deb
+        URIs: http://archive.ubuntu.com/ubuntu
+        Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates ${VERSION_CODENAME}-security
+        Components: main universe
+        Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+        EOF
+          sudo apt-get update
+        fi
         sudo apt-get install -y libdbus-1-dev mold
