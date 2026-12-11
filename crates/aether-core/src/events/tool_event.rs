@@ -80,15 +80,15 @@ impl ToolEvent {
     /// The context message describing a terminal background-task event, or
     /// `None` for every other event.
     pub fn task_context_message(&self) -> Option<ChatMessage> {
-        let (request, task_id, status, body) = match self {
+        let (request, task_id, status, body, media) = match self {
             Self::TaskCompleted { request, task_id, result, .. } => {
-                (request, task_id, "completed", result.result.as_str())
+                (request, task_id, "completed", result.result.as_str(), result.media.as_slice())
             }
-            Self::TaskFailed { request, task_id, error } => (request, task_id, "failed", error.error.as_str()),
-            Self::TaskCancelled { request, task_id } => (request, task_id, "cancelled", TASK_CANCELLED_BODY),
+            Self::TaskFailed { request, task_id, error } => (request, task_id, "failed", error.error.as_str(), &[][..]),
+            Self::TaskCancelled { request, task_id } => (request, task_id, "cancelled", TASK_CANCELLED_BODY, &[][..]),
             _ => return None,
         };
-        Some(task_result_message(request, task_id, status, body))
+        Some(task_result_message(request, task_id, status, body, media))
     }
 }
 
@@ -108,15 +108,15 @@ pub enum TaskOutcomeState {
 
 impl TaskOutcome {
     pub fn content_blocks(&self) -> Vec<ContentBlock> {
-        let (status, body) = self.status_body();
-        task_result_content(&self.request, &self.task_id, status, body)
+        let (status, body, media) = self.status_body();
+        task_result_content(&self.request, &self.task_id, status, body, media)
     }
 
-    fn status_body(&self) -> (&str, &str) {
+    fn status_body(&self) -> (&str, &str, &[ContentBlock]) {
         match &self.state {
-            TaskOutcomeState::Completed { result, .. } => ("completed", result.result.as_str()),
-            TaskOutcomeState::Failed { error } => ("failed", error.error.as_str()),
-            TaskOutcomeState::Cancelled => ("cancelled", TASK_CANCELLED_BODY),
+            TaskOutcomeState::Completed { result, .. } => ("completed", result.result.as_str(), &result.media),
+            TaskOutcomeState::Failed { error } => ("failed", error.error.as_str(), &[]),
+            TaskOutcomeState::Cancelled => ("cancelled", TASK_CANCELLED_BODY, &[]),
         }
     }
 }
@@ -148,18 +148,31 @@ pub fn task_created_result(request: &ToolCallRequest, task_id: &str) -> ToolCall
 
 const TASK_CANCELLED_BODY: &str = "The background task was cancelled and will not produce a result.";
 
-fn task_result_message(request: &ToolCallRequest, task_id: &str, status: &str, body: &str) -> ChatMessage {
-    ChatMessage::user_with_id(MessageId::task_result(task_id), task_result_content(request, task_id, status, body))
+fn task_result_message(
+    request: &ToolCallRequest,
+    task_id: &str,
+    status: &str,
+    body: &str,
+    media: &[ContentBlock],
+) -> ChatMessage {
+    let content = task_result_content(request, task_id, status, body, media);
+    ChatMessage::user_with_id(MessageId::task_result(task_id), content)
 }
 
-fn task_result_content(request: &ToolCallRequest, task_id: &str, status: &str, body: &str) -> Vec<ContentBlock> {
+fn task_result_content(
+    request: &ToolCallRequest,
+    task_id: &str,
+    status: &str,
+    body: &str,
+    media: &[ContentBlock],
+) -> Vec<ContentBlock> {
     let content = format!(
         "<task-result task-id=\"{}\" tool=\"{}\" status=\"{status}\">{}</task-result>",
         escape_xml(task_id),
         escape_xml(&request.name),
         escape_xml(body),
     );
-    vec![ContentBlock::text(content)]
+    std::iter::once(ContentBlock::text(content)).chain(media.iter().cloned()).collect()
 }
 
 fn escape_xml(value: &str) -> String {
