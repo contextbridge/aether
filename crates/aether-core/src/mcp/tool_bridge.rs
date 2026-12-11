@@ -1,7 +1,7 @@
 use super::McpCatalog;
 use crate::events::{TaskOutcome, TaskOutcomeState};
 use mcp_utils::client::{ToolCall, ToolCallError as McpToolCallError, ToolCallOptions};
-use rmcp::model::{CallToolResult, ContentBlock, EmbeddedResource, ResourceContents, Tool};
+use rmcp::model::{CallToolResult, ContentBlock, EmbeddedResource, ImageContent, ResourceContents, Tool};
 use serde_json::Value;
 use thiserror::Error;
 
@@ -11,6 +11,8 @@ use utils::temp_dir::TempDir;
 use utils::tool_result_truncator::ToolResultTruncator;
 
 const TOOL_RESULT_TRUNCATOR: ToolResultTruncator = ToolResultTruncator { head: 25_000, tail: 25_000 };
+
+const MAX_IMAGE_BASE64_BYTES: usize = 5_000_000;
 
 #[derive(Debug, Error)]
 pub(crate) enum ToolRejection {
@@ -27,7 +29,7 @@ pub(crate) fn convert_tool_result(
 ) -> Result<(ToolCallResult, Option<ToolResultMeta>), ToolCallError> {
     let mcp_result = outcome.map_err(|error| ToolCallError::from_request(request, error.to_string()))?;
     if mcp_result.is_error == Some(true) {
-        let text = content_text(&mcp_result.content, "Unknown error");
+        let text = content_text(&mcp_result.content, "Unknown error", block_text);
         let message = TOOL_RESULT_TRUNCATOR.truncate(text, spill_dir, &request.name);
         return Err(ToolCallError::from_request(request, format!("Tool execution error: {message}")));
     }
@@ -35,8 +37,17 @@ pub(crate) fn convert_tool_result(
     let result_meta = mcp_result.meta.and_then(|meta| serde_json::from_value(Value::Object(meta.0)).ok());
     let result = match mcp_result.structured_content {
         Some(value) => encode_structured(&value),
-        None => content_text(&mcp_result.content, "No result"),
+        None => content_text(&mcp_result.content, "No result", |block| {
+            attachable_image(block)
+                .map_or_else(|| block_text(block), |image| format!("[{} image attached]", image.mime_type))
+        }),
     };
+    let media = mcp_result
+        .content
+        .iter()
+        .filter_map(attachable_image)
+        .map(|image| llm::ContentBlock::image(&image.data, &image.mime_type))
+        .collect();
     let result = TOOL_RESULT_TRUNCATOR.truncate(result, spill_dir, &request.name);
 
     Ok((
@@ -45,6 +56,7 @@ pub(crate) fn convert_tool_result(
             name: request.name.clone(),
             arguments: request.arguments.clone(),
             result,
+            media,
         },
         result_meta,
     ))
@@ -95,11 +107,18 @@ pub(super) fn tool_definition(tool: &Tool) -> ToolDefinition {
     .with_annotations(annotations)
 }
 
-fn content_text(content: &[ContentBlock], empty: &str) -> String {
+fn content_text(content: &[ContentBlock], empty: &str, describe: impl Fn(&ContentBlock) -> String) -> String {
     if content.is_empty() {
         return empty.to_string();
     }
-    content.iter().map(block_text).collect::<Vec<_>>().join("\n")
+    content.iter().map(describe).collect::<Vec<_>>().join("\n")
+}
+
+fn attachable_image(block: &ContentBlock) -> Option<&ImageContent> {
+    match block {
+        ContentBlock::Image(image) if image.data.len() <= MAX_IMAGE_BASE64_BYTES => Some(image),
+        _ => None,
+    }
 }
 
 fn block_text(block: &ContentBlock) -> String {
@@ -220,12 +239,35 @@ mod tests {
     }
 
     #[test]
-    fn binary_content_is_summarized_instead_of_inlined() {
+    fn images_reach_the_model_as_images() {
         let image = ContentBlock::image("aW1hZ2U=", "image/png");
-        let mcp = McpCallToolResult::success(vec![ContentBlock::text("Captured screenshot"), image.clone()]);
+        let mcp = McpCallToolResult::success(vec![ContentBlock::text("Captured screenshot"), image]);
         let (result, _) = convert(mcp).unwrap();
-        assert_eq!(result.result, "Captured screenshot\n[image/png content omitted, 8 bytes of base64]");
+        assert_eq!(result.result, "Captured screenshot\n[image/png image attached]");
+        assert_eq!(result.media, [llm::ContentBlock::image("aW1hZ2U=", "image/png")]);
+    }
 
+    #[test]
+    fn images_accompany_structured_results() {
+        let mut mcp = McpCallToolResult::structured(json!({ "filePath": "/shot.png" }));
+        mcp.content.push(ContentBlock::image("aW1hZ2U=", "image/png"));
+        let (result, _) = convert(mcp).unwrap();
+        assert_eq!(result.result, encode_structured(&json!({ "filePath": "/shot.png" })));
+        assert_eq!(result.media, [llm::ContentBlock::image("aW1hZ2U=", "image/png")]);
+    }
+
+    #[test]
+    fn content_the_model_cannot_take_is_summarized_instead_of_inlined() {
+        let oversized = ContentBlock::image("a".repeat(5_000_001), "image/png");
+        let audio = ContentBlock::audio("YXVkaW8=", "audio/wav");
+        let (result, _) = convert(McpCallToolResult::success(vec![oversized, audio])).unwrap();
+        assert_eq!(
+            result.result,
+            "[image/png content omitted, 5000001 bytes of base64]\n[audio/wav content omitted, 8 bytes of base64]"
+        );
+        assert_eq!(result.media, []);
+
+        let image = ContentBlock::image("aW1hZ2U=", "image/png");
         let err = convert(McpCallToolResult::error(vec![image])).unwrap_err();
         assert_eq!(err.error, "Tool execution error: [image/png content omitted, 8 bytes of base64]");
     }
