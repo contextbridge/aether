@@ -1,4 +1,4 @@
-use aws_sdk_bedrockruntime::error::SdkError;
+use aws_sdk_bedrockruntime::error::{ProvideErrorMetadata, SdkError};
 use aws_sdk_bedrockruntime::operation::converse_stream::ConverseStreamError;
 use aws_sdk_bedrockruntime::operation::invoke_model_with_response_stream::InvokeModelWithResponseStreamError;
 use aws_sdk_bedrockruntime::primitives::event_stream::EventReceiver;
@@ -13,7 +13,7 @@ use super::provider::ModelTarget;
 use crate::providers::response_stream::{OpenedStream, StreamAssembler, response_stream};
 use crate::{LlmError, LlmResponse, LlmResponseStream, ProviderError, Result};
 
-pub(super) trait BedrockException {
+pub(super) trait BedrockException: ProvideErrorMetadata {
     fn kind(&self) -> ExceptionKind;
 }
 
@@ -38,7 +38,7 @@ where
 
 pub(super) fn request_error<T: BedrockException + Debug>(target: &ModelTarget, error: &SdkError<T>) -> LlmError {
     error!(model = %target.model, error = ?error, "Bedrock API error");
-    let message = format!("Bedrock API error: {error}");
+    let message = format!("Bedrock API error: {}", error.message().map_or_else(|| error.to_string(), str::to_string));
     let status = error.raw_response().map(|response| response.status().as_u16());
     let request_id =
         error.raw_response().and_then(|response| response.headers().get("x-amzn-requestid")).map(str::to_string);
@@ -53,7 +53,7 @@ pub(super) fn request_error<T: BedrockException + Debug>(target: &ModelTarget, e
         },
         _ => ProviderError::api(message),
     };
-    provider.with_http_metadata(status, request_id).into()
+    provider.with_http_metadata(status, request_id).with_code(error.code().map(str::to_string)).into()
 }
 
 impl BedrockException for ConverseStreamError {

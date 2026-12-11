@@ -298,6 +298,10 @@ impl TestAgentBuilder {
     /// Use this when you need to verify what context was passed to the LLM,
     /// for example when testing that file attachments are properly formatted.
     pub async fn run_with_context(self) -> TestResult<TestAgentResult> {
+        self.run_with_mcp(ready_catalog).await
+    }
+
+    pub async fn run_with_mcp(self, start: impl AsyncFnOnce(McpBuilder) -> McpCatalog) -> TestResult<TestAgentResult> {
         let Self { responses, llm_config, agent_config, mcp_servers, elicitations, scenario } = self;
         let scenario = scenario.expect("test agent requires commands(), user_text(), or scenario()");
         let llm =
@@ -313,7 +317,7 @@ impl TestAgentBuilder {
             script = Some(elicitations.spawn(events));
         }
 
-        let builder = agent(llm).mcp(ready_catalog(mcp).await).retry(RetryConfig::disabled());
+        let builder = agent(llm).mcp(start(mcp).await).retry(RetryConfig::disabled());
         let builder = agent_config.into_iter().fold(builder, |builder, configure| configure(builder));
         let (tx, mut rx, handle) = builder.spawn().await?;
         let mut messages = Vec::new();

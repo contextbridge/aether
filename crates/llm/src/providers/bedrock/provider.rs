@@ -501,6 +501,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn rejected_requests_report_the_reason_bedrock_gave() {
+        let spec = ResponseSpec::sse(r#"{"message":"bad input"}"#)
+            .with_status(400)
+            .with_header("content-type", "application/json")
+            .with_header("x-amzn-errortype", "ValidationException")
+            .with_header("x-amzn-requestid", "req-1");
+        let server = CaptureServer::start_with_spec(spec).await;
+        let provider = create_provider(&server.base_url, DEFAULT_MODEL).await;
+        let err = provider.stream_response(&hello_context()).next().await.unwrap().unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "API error: Bedrock API error: bad input (status 400, code ValidationException, request_id req-1)"
+        );
+    }
+
+    #[tokio::test]
     async fn claude_reasoning_from_invoke_model_is_replayed_on_the_next_turn() {
         let mut server = CaptureServer::start_with_spec(invoke_response(claude_tool_turn())).await;
         let provider = create_provider(&server.base_url, DEFAULT_MODEL).await;

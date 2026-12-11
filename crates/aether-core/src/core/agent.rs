@@ -25,7 +25,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 use tokio_stream::StreamExt;
 use tokio_stream::StreamMap;
 use tokio_stream::wrappers::ReceiverStream;
@@ -40,17 +40,21 @@ enum StreamEvent {
     ToolExecution(ToolCallEvent),
     Command(Command),
     InputClosed,
+    McpReady,
     McpChanged,
     Compaction(Result<CompactionResult, CompactionError>),
 }
 
 type EventStream = Pin<Box<dyn Stream<Item = StreamEvent> + Send>>;
 
+const MCP_READY_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Keys for the merged stream map. Tool-call IDs come from providers, so the
 /// typed key keeps them from colliding with reserved streams.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum StreamKey {
     Input,
+    McpReady,
     Mcp,
     Llm,
     Compaction,
@@ -118,6 +122,16 @@ impl Agent {
             .chain(futures::stream::once(async { StreamEvent::InputClosed }));
         streams.insert(StreamKey::Input, Box::pin(input_stream));
 
+        if mcp.ready().now_or_never().is_none() {
+            let connecting = mcp.clone();
+            let ready = futures::stream::once(async move {
+                if timeout(MCP_READY_TIMEOUT, connecting.ready()).await.is_err() {
+                    tracing::warn!("Starting without the MCP servers still connecting after {MCP_READY_TIMEOUT:?}");
+                }
+                StreamEvent::McpReady
+            });
+            streams.insert(StreamKey::McpReady, Box::pin(ready));
+        }
         streams.insert(StreamKey::Mcp, Box::pin(mcp.changes().map(|()| StreamEvent::McpChanged)));
 
         let context_limit = context_window.or_else(|| llm.context_window());
@@ -199,8 +213,18 @@ impl Agent {
                     self.on_switch_model(new_provider).await;
                 }
 
-                StreamEvent::McpChanged => {
+                StreamEvent::McpReady => {
+                    self.streams.remove(&StreamKey::McpReady);
                     self.sync_mcp().await;
+                    if self.turn_active {
+                        self.start_next_turn().await;
+                    }
+                }
+
+                StreamEvent::McpChanged => {
+                    if !self.turn_active {
+                        self.sync_mcp().await;
+                    }
                 }
 
                 StreamEvent::Command(Command::AgentCommand(AgentCommand::SetReasoningEffort(effort))) => {
@@ -346,7 +370,10 @@ impl Agent {
         let content = input.content_blocks();
         self.emit(AgentEvent::Turn(TurnEvent::Started { content })).await;
         self.queued_inputs.push_back(input);
-        self.start_next_turn().await;
+        if !self.streams.contains_key(&StreamKey::McpReady) {
+            self.sync_mcp().await;
+            self.start_next_turn().await;
+        }
     }
 
     async fn receive_input(&mut self, input: QueuedInput, state: &mut IterationState) {
