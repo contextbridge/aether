@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.7](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.6...aether-agent-cli-v0.10.7) - 2026-12-11
+
+### Fixed
+
+- stop flaky git diff test and missing apt sources in CI ([#737](https://github.com/contextbridge/aether/pull/737))
+
 ## [0.10.6](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.5...aether-agent-cli-v0.10.6) - 2026-12-09
 
 ### Other
