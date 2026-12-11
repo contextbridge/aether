@@ -1,4 +1,4 @@
-use crate::file_ops::{FileError, read_text_file};
+use crate::file_ops::{FileError, ImageFile, read_text_file};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -28,6 +28,22 @@ pub struct ReadFileResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_offset: Option<usize>,
     pub size: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
+}
+
+impl ReadFileResult {
+    pub fn image(file_path: String, image: &ImageFile) -> Self {
+        Self {
+            file_path,
+            content: String::new(),
+            total_lines: 0,
+            lines_shown: 0,
+            next_offset: None,
+            size: image.data.len(),
+            mime_type: Some(image.mime_type.to_string()),
+        }
+    }
 }
 
 pub async fn read_file_contents(args: ReadFileArgs) -> Result<ReadFileResult, FileError> {
@@ -68,6 +84,7 @@ pub async fn read_file_contents(args: ReadFileArgs) -> Result<ReadFileResult, Fi
         lines_shown,
         next_offset,
         size: content.len(),
+        mime_type: None,
     })
 }
 

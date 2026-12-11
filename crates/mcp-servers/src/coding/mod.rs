@@ -1,5 +1,6 @@
 use crate::server_config;
 use aether_project::PromptCatalog;
+use base64::{Engine, prelude::BASE64_STANDARD};
 use clap::Parser;
 use mcp_utils::tool_kind::{ToolKind, tool_kind_meta};
 use rmcp::{
@@ -32,6 +33,7 @@ use crate::Displayed;
 use crate::background_tasks::{BackgroundTasks, delegate_background_tasks};
 use crate::coding::error::CodingError;
 use crate::coding::prompt_rule_matcher::PromptRuleMatcher;
+use crate::file_ops::read_image_file;
 use crate::lsp::registry::LspRegistry;
 use crate::lsp::tools::check_errors::{LspDiagnosticsOutput, LspDiagnosticsRequest, execute_lsp_diagnostics};
 use crate::lsp::tools::rename::{LspRenameInput, LspRenameOutput, execute_lsp_rename};
@@ -510,6 +512,13 @@ When using tools that take file paths, always use absolute paths from:
     async fn read_and_track(&self, args: ReadFileArgs) -> Result<Displayed<ReadFileResult>, CodingError> {
         let file_path = args.file_path.clone();
         let location = read_location(&args);
+        if let Some(image) = read_image_file(Path::new(&file_path)).await? {
+            self.mark_read(&file_path);
+            let summary = format!("{}, {}", basename(&file_path), image.mime_type);
+            let meta = ToolResultMeta::new(ToolDisplayMeta::new("Read file", summary)).located(location);
+            let block = ContentBlock::image(BASE64_STANDARD.encode(&image.data), image.mime_type);
+            return Ok(Displayed::new(ReadFileResult::image(file_path, &image), meta).attach(block));
+        }
         let mut result = read_file_contents(args).await?;
         let matched = {
             let mut state = self.read_state.lock().expect("read state lock poisoned");

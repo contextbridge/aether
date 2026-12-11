@@ -1,6 +1,7 @@
 use crate::common::{CodingWorkspace, McpClientExt, TestResult, call_tool_error, test_error};
 use aether_core::events::{AgentEvent, ToolEvent};
 use aether_core::testing::test_agent;
+use base64::{Engine, prelude::BASE64_STANDARD};
 use llm::testing::llm_response;
 use mcp_servers::CodingMcp;
 use mcp_servers::coding::tools::bash::BashInput;
@@ -33,6 +34,75 @@ async fn read_file_truncates_long_lines() -> TestResult {
         .call("read_file", ReadFileArgs { file_path: long_path.to_string_lossy().into(), ..Default::default() })
         .await?;
     assert!(result["content"].as_str().unwrap().contains("[truncated, 2500 bytes total]"));
+    Ok(())
+}
+
+async fn image_workspace(name: &str, bytes: &[u8]) -> CodingWorkspace {
+    CodingWorkspace::with(TestWorkspace::new().file(name, bytes), |root| CodingMcp::new(root)).await
+}
+
+#[tokio::test]
+async fn read_file_returns_an_image_as_an_image() -> TestResult {
+    for (name, bytes, mime_type) in [
+        ("shot.png", b"\x89PNG\r\n\x1a\npixels".as_slice(), "image/png"),
+        ("photo.jpg", b"\xff\xd8\xffpixels", "image/jpeg"),
+        ("anim.gif", b"GIF89apixels", "image/gif"),
+        ("mislabelled.txt", b"RIFF\x10\0\0\0WEBPpixels", "image/webp"),
+    ] {
+        let workspace = image_workspace(name, bytes).await;
+
+        let result = workspace.client.call_raw("read_file", json!({ "file_path": workspace.path(name) })).await?;
+
+        let output = result.structured_content.as_ref().ok_or_else(|| test_error("no structured output"))?;
+        assert_eq!(output["mimeType"], mime_type);
+        assert_eq!(output["size"], bytes.len());
+        assert_eq!(output["content"], "");
+        let image = result.content.iter().find_map(|block| block.as_image()).ok_or_else(|| test_error(name))?;
+        assert_eq!(image.mime_type, mime_type);
+        assert_eq!(BASE64_STANDARD.decode(&image.data)?, bytes);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn read_file_rejects_images_too_large_for_a_model() -> TestResult {
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    bytes.resize(3_750_001, 0);
+    let workspace = image_workspace("huge.png", &bytes).await;
+    let path = workspace.path("huge.png");
+
+    let error = call_tool_error(&workspace.client, "read_file", json!({ "file_path": path })).await;
+
+    assert!(error.contains("3750001 bytes") && error.contains("limit of 3750000"), "{error}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn images_read_by_the_agent_reach_the_llm_as_images() -> TestResult {
+    let bytes = b"\x89PNG\r\n\x1a\npixels";
+    let workspace = image_workspace("shot.png", bytes).await;
+    let path = workspace.path("shot.png");
+    let arguments =
+        serde_json::to_string(&ReadFileArgs { file_path: path.to_string_lossy().into(), ..Default::default() })?;
+
+    let events = test_agent()
+        .mcp_server("coding", CodingMcp::new(workspace.root()))
+        .llm_responses(&[
+            llm_response().tool_call("read", "coding__read_file", &[&arguments]).build(),
+            llm_response().text(&["saw it"]).build(),
+        ])
+        .user_text("look at the screenshot")
+        .run()
+        .await?;
+
+    let media = events
+        .iter()
+        .find_map(|event| match event {
+            AgentEvent::Tool(ToolEvent::Result { result, .. }) => Some(result.media.as_slice()),
+            _ => None,
+        })
+        .ok_or_else(|| test_error("read_file did not return a result"))?;
+    assert_eq!(media, [llm::ContentBlock::image(BASE64_STANDARD.encode(bytes), "image/png")]);
     Ok(())
 }
 

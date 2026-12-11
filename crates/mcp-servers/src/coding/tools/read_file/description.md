@@ -1,4 +1,4 @@
-Reads a file from the local filesystem with line numbers.
+Reads a file from the local filesystem: text with line numbers, or an image (PNG, JPEG, GIF, WebP) as an image you can see.
 
 ## Usage
 
@@ -17,6 +17,7 @@ Output format: `    1\tline content` (line number, tab, content)
 
 - Omit `offset`/`limit` to read from the top, then follow `nextOffset` to keep reading a long file
 - Read multiple files in parallel when you need several
+- To look at an image, read it with this tool; no OCR or conversion is needed. `offset`/`limit` do not apply to images
 - Use shell commands through `bash` for directory listings, not this tool
 
 ## Safety
