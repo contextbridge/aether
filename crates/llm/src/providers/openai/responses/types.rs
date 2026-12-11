@@ -74,7 +74,7 @@ pub(crate) enum InputItem {
     },
     FunctionCallOutput {
         call_id: String,
-        output: String,
+        output: MessageContent,
     },
 }
 

@@ -117,7 +117,7 @@ impl AgentExecutor {
     pub async fn execute_tasks(&self, tasks: Vec<SubAgentTask>) -> Displayed<SpawnSubAgentsOutput> {
         if tasks.is_empty() {
             let output = SpawnSubAgentsOutput { results: vec![], success_count: 0, error_count: 0 };
-            return Displayed { output, meta: None };
+            return Displayed { output, meta: None, attachments: Vec::new() };
         }
 
         let task_count = tasks.len();

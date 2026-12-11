@@ -1,10 +1,14 @@
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use tokio::fs::{create_dir_all, write};
+use tokio::fs::{File, create_dir_all, write};
+use tokio::io::AsyncReadExt;
+
+const MAX_IMAGE_BYTES: u64 = 3_750_000;
+const IMAGE_HEADER_BYTES: usize = 12;
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -33,6 +37,11 @@ pub enum FileError {
 
     #[error("Failed to read file {path}: {reason}")]
     ReadFailed { path: String, reason: String },
+
+    #[error(
+        "Image {path} is {size} bytes, over the limit of {limit} a model can view. Shrink it (lower resolution or stronger compression) and read the copy."
+    )]
+    ImageTooLarge { path: String, size: u64, limit: u64 },
 
     #[error("Failed to write to file {path}: {reason}")]
     WriteFailed { path: String, reason: String },
@@ -77,11 +86,32 @@ pub struct ApplyEditsResult {
     pub updated_content: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageFile {
+    pub mime_type: &'static str,
+    pub data: Vec<u8>,
+}
+
 pub async fn read_text_file(path: &Path) -> Result<String, FileError> {
-    tokio::fs::read_to_string(path).await.map_err(|error| match error.kind() {
-        ErrorKind::NotFound => FileError::NotFound { path: display_path(path) },
-        _ => FileError::ReadFailed { path: display_path(path), reason: error.to_string() },
-    })
+    tokio::fs::read_to_string(path).await.map_err(|error| read_error(path, &error))
+}
+
+pub async fn read_image_file(path: &Path) -> Result<Option<ImageFile>, FileError> {
+    let read_failed = |error| read_error(path, &error);
+    let mut file = File::open(path).await.map_err(read_failed)?;
+    let mut header = Vec::with_capacity(IMAGE_HEADER_BYTES);
+    (&mut file).take(IMAGE_HEADER_BYTES as u64).read_to_end(&mut header).await.map_err(read_failed)?;
+    let Some(mime_type) = image_mime_type(&header) else {
+        return Ok(None);
+    };
+
+    let size = file.metadata().await.map_err(read_failed)?.len();
+    if size > MAX_IMAGE_BYTES {
+        return Err(FileError::ImageTooLarge { path: display_path(path), size, limit: MAX_IMAGE_BYTES });
+    }
+    let mut data = header;
+    file.read_to_end(&mut data).await.map_err(read_failed)?;
+    Ok(Some(ImageFile { mime_type, data }))
 }
 
 pub async fn write_text_file(path: &Path, content: &str) -> Result<WriteTextFileResult, FileError> {
@@ -146,6 +176,23 @@ fn format_failures(failures: &[EditFailure]) -> String {
         .map(|failure| format!("  edits[{}]: {}", failure.index, failure.kind))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn read_error(path: &Path, error: &io::Error) -> FileError {
+    match error.kind() {
+        ErrorKind::NotFound => FileError::NotFound { path: display_path(path) },
+        _ => FileError::ReadFailed { path: display_path(path), reason: error.to_string() },
+    }
+}
+
+fn image_mime_type(header: &[u8]) -> Option<&'static str> {
+    match header {
+        [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => Some("image/png"),
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => Some("image/gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        _ => None,
+    }
 }
 
 fn display_path(path: &Path) -> String {

@@ -1,5 +1,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
+
+use crate::ContentBlock;
 
 #[doc = include_str!("docs/tools.md")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -59,6 +62,8 @@ pub struct ToolCallResult {
     pub name: String,
     pub arguments: String,
     pub result: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub media: Vec<ContentBlock>,
 }
 
 /// Error result of a tool call
@@ -68,6 +73,18 @@ pub struct ToolCallError {
     pub name: String,
     pub arguments: Option<String>,
     pub error: String,
+}
+
+impl ToolCallResult {
+    pub(crate) fn omit_media(&mut self) {
+        let noun = match self.media.len() {
+            0 => return,
+            1 => "image",
+            _ => "images",
+        };
+        let _ = write!(self.result, "\n[{} {noun} omitted: this model cannot view images]", self.media.len());
+        self.media.clear();
+    }
 }
 
 impl ToolCallRequest {
@@ -81,6 +98,10 @@ pub(crate) fn tool_result_parts(result: &Result<ToolCallResult, ToolCallError>) 
         Ok(result) => (&result.id, &result.result, false),
         Err(error) => (&error.id, &error.error, true),
     }
+}
+
+pub(crate) fn tool_result_media(result: &Result<ToolCallResult, ToolCallError>) -> &[ContentBlock] {
+    result.as_ref().map_or(&[], |result| &result.media)
 }
 
 pub(crate) fn tool_result_request(result: &Result<ToolCallResult, ToolCallError>) -> ToolCallRequest {

@@ -12,7 +12,7 @@ use std::{collections::HashMap, fmt::Display, result};
 use crate::providers::turns::{Speaker, Turns};
 use crate::{
     AssistantContent, AssistantReply, ChatMessage, ContentBlock, LlmError, Result, ToolCallError, ToolCallRequest,
-    ToolCallResult, ToolDefinition, tool_result_parts,
+    ToolCallResult, ToolDefinition, tool_result_media, tool_result_parts,
 };
 
 fn bedrock_err(e: impl Display) -> LlmError {
@@ -96,22 +96,35 @@ fn map_user_content(parts: &[ContentBlock]) -> Result<Vec<BedrockContentBlock>> 
         .iter()
         .map(|part| match part {
             ContentBlock::Text { text } => Ok(BedrockContentBlock::Text(text.clone())),
-            ContentBlock::Image { data, mime_type } => {
-                let bytes = BASE64
-                    .decode(data)
-                    .map_err(|e| LlmError::ProviderRequest(format!("Invalid base64 image data: {e}")))?;
-                let image = ImageBlock::builder()
-                    .format(mime_to_image_format(mime_type))
-                    .source(ImageSource::Bytes(Blob::new(bytes)))
-                    .build()
-                    .map_err(bedrock_err)?;
-                Ok(BedrockContentBlock::Image(image))
-            }
-            ContentBlock::Audio { .. } => {
-                Err(LlmError::UnsupportedContent("Bedrock does not support audio input".into()))
-            }
+            ContentBlock::Image { data, mime_type } => image_block(data, mime_type).map(BedrockContentBlock::Image),
+            ContentBlock::Audio { .. } => Err(audio_unsupported()),
         })
         .collect()
+}
+
+fn map_tool_result_media(parts: &[ContentBlock]) -> Result<Vec<ToolResultContentBlock>> {
+    parts
+        .iter()
+        .map(|part| match part {
+            ContentBlock::Text { text } => Ok(ToolResultContentBlock::Text(text.clone())),
+            ContentBlock::Image { data, mime_type } => image_block(data, mime_type).map(ToolResultContentBlock::Image),
+            ContentBlock::Audio { .. } => Err(audio_unsupported()),
+        })
+        .collect()
+}
+
+fn image_block(data: &str, mime_type: &str) -> Result<ImageBlock> {
+    let bytes =
+        BASE64.decode(data).map_err(|e| LlmError::ProviderRequest(format!("Invalid base64 image data: {e}")))?;
+    ImageBlock::builder()
+        .format(mime_to_image_format(mime_type))
+        .source(ImageSource::Bytes(Blob::new(bytes)))
+        .build()
+        .map_err(bedrock_err)
+}
+
+fn audio_unsupported() -> LlmError {
+    LlmError::UnsupportedContent("Bedrock does not support audio input".into())
 }
 
 fn mime_to_image_format(mime_type: &str) -> ImageFormat {
@@ -151,7 +164,12 @@ fn build_tool_result_block(result: &result::Result<ToolCallResult, ToolCallError
 
     ToolResultBlock::builder()
         .tool_use_id(id)
-        .content(ToolResultContentBlock::Text(content_text.to_string()))
+        .set_content(Some(
+            [ToolResultContentBlock::Text(content_text.to_string())]
+                .into_iter()
+                .chain(map_tool_result_media(tool_result_media(result))?)
+                .collect(),
+        ))
         .status(status)
         .build()
         .map_err(bedrock_err)
@@ -185,7 +203,7 @@ fn json_to_document(value: &Value) -> Document {
 mod tests {
     use super::*;
     use crate::MessageId;
-    use crate::testing::{assistant_message, tool_error, tool_result};
+    use crate::testing::{assistant_message, tool_error, tool_result, tool_result_with_media};
     use crate::types::IsoString;
 
     #[test]
@@ -278,6 +296,20 @@ mod tests {
         let content = mapped[0].content();
         assert_eq!(content.len(), 1);
         assert!(content[0].is_tool_result());
+    }
+
+    #[test]
+    fn tool_images_are_sent_inside_the_tool_result() {
+        let image = ContentBlock::image("aW1n", "image/png");
+        let messages = vec![tool_result_with_media("call_1", "read_file", "{}", "filePath: shot.png", vec![image])];
+
+        let (_system, mapped) = map_messages(&messages, None).unwrap();
+
+        let content = mapped[0].content()[0].as_tool_result().unwrap().content();
+        assert_eq!(content[0].as_text().unwrap(), "filePath: shot.png");
+        let image = content[1].as_image().unwrap();
+        assert_eq!(image.format(), &ImageFormat::Png);
+        assert_eq!(image.source().unwrap().as_bytes().unwrap().as_ref(), b"img");
     }
 
     #[test]

@@ -39,6 +39,7 @@ coding = [
     "dep:htmd",
     "dep:dom_smoothie",
     "dep:url",
+    "dep:base64",
 ]
 skills = ["dep:aether-project", "dep:regex", "dep:tracing", "rmcp/skills-fs"]
 tasks = [
@@ -79,6 +80,7 @@ chrono = { workspace = true, optional = true }
 htmd = { workspace = true, optional = true }
 dom_smoothie = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
+base64 = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 
 # skills feature

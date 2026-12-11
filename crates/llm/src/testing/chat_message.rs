@@ -1,6 +1,7 @@
 use crate::types::IsoString;
 use crate::{
-    AssistantReply, ChatMessage, LlmModel, LlmResponse, MessageId, ToolCallError, ToolCallRequest, ToolCallResult,
+    AssistantReply, ChatMessage, ContentBlock, LlmModel, LlmResponse, MessageId, ToolCallError, ToolCallRequest,
+    ToolCallResult,
 };
 
 pub fn assistant_message() -> AssistantMessageBuilder {
@@ -8,11 +9,22 @@ pub fn assistant_message() -> AssistantMessageBuilder {
 }
 
 pub fn tool_result(id: &str, name: &str, arguments: &str, result: &str) -> ChatMessage {
+    tool_result_with_media(id, name, arguments, result, Vec::new())
+}
+
+pub fn tool_result_with_media(
+    id: &str,
+    name: &str,
+    arguments: &str,
+    result: &str,
+    media: Vec<ContentBlock>,
+) -> ChatMessage {
     ChatMessage::ToolCallResult(Ok(ToolCallResult {
         id: id.to_string(),
         name: name.to_string(),
         arguments: arguments.to_string(),
         result: result.to_string(),
+        media,
     }))
 }
 

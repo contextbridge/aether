@@ -1,13 +1,13 @@
 use super::types::{
     ContentBlock as AnthropicContentBlock, ImageSource, Message, OutputConfig, Request, Role, Thinking,
-    ThinkingDisplay, Tool,
+    ThinkingDisplay, Tool, ToolResultContent,
 };
 use crate::assistant_reply::replays_encrypted_reasoning;
 use crate::providers::turns::{Speaker, Turns};
 use crate::reasoning::ReasoningControl;
 use crate::{
     AssistantContent, AssistantReply, ChatMessage, ContentBlock, Context, EncryptedReasoningContent, LlmError,
-    LlmModel, ReasoningEffort, Result, ToolDefinition, tool_result_parts,
+    LlmModel, ReasoningEffort, Result, ToolDefinition, tool_result_media, tool_result_parts,
 };
 use tracing::debug;
 
@@ -56,10 +56,16 @@ fn map_messages(
                 turns.assistant(map_assistant_content(content, replay_thinking));
             }
             ChatMessage::ToolCallResult(result) => {
-                let (tool_use_id, content, is_error) = tool_result_parts(result);
+                let (tool_use_id, text, is_error) = tool_result_parts(result);
+                let content = match tool_result_media(result) {
+                    [] => ToolResultContent::Text(text.to_string()),
+                    media => ToolResultContent::Blocks(
+                        [AnthropicContentBlock::text(text)].into_iter().chain(map_content_blocks(media)?).collect(),
+                    ),
+                };
                 turns.tool_result(AnthropicContentBlock::ToolResult {
                     tool_use_id: tool_use_id.to_string(),
-                    content: content.to_string(),
+                    content,
                     is_error: Some(is_error),
                     cache_control: None,
                 });
