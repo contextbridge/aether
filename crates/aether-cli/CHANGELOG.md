@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.9](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.8...aether-agent-cli-v0.10.9) - 2026-12-11
+
+### Added
+
+- let models read images through read_file and MCP tool results ([#747](https://github.com/contextbridge/aether/pull/747))
+
 ## [0.10.8](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.7...aether-agent-cli-v0.10.8) - 2026-12-11
 
 ### Added

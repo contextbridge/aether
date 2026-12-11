@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.10.8](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.7...aether-llm-v0.10.8) - 2026-12-11
+
+### Added
+
+- let models read images through read_file and MCP tool results ([#747](https://github.com/contextbridge/aether/pull/747))
+
 ## [0.10.7](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.6...aether-llm-v0.10.7) - 2026-12-11
 
 ### Added
