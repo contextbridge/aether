@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.7](https://github.com/contextbridge/aether/compare/aether-agent-core-v0.10.6...aether-agent-core-v0.10.7) - 2026-12-11
+
+### Fixed
+
+- wait for MCP discovery and keep tools stable within a turn ([#741](https://github.com/contextbridge/aether/pull/741))
+
 ## [0.10.6](https://github.com/contextbridge/aether/compare/aether-agent-core-v0.10.5...aether-agent-core-v0.10.6) - 2026-12-09
 
 ### Other

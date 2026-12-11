@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.10.6](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.5...aether-llm-v0.10.6) - 2026-12-11
+
+### Fixed
+
+- wait for MCP discovery and keep tools stable within a turn ([#741](https://github.com/contextbridge/aether/pull/741))
+
 ## [0.10.5](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.4...aether-llm-v0.10.5) - 2026-12-09
 
 ### Fixed
