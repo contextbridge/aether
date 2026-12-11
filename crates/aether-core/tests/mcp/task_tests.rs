@@ -1,8 +1,10 @@
 use super::support::{TaskOutcome, call_tool};
 use aether_core::events::ToolEvent;
 use aether_core::testing::test_agent;
-use mcp_utils::testing::{FakeMcpServer, FakeTask, completed_task, failed_task, task, working_task};
-use rmcp::model::{DetailedTask, TaskPayload, TaskStatus};
+use mcp_utils::testing::{
+    FakeMcpServer, FakeTask, completed_task, completed_task_payload, failed_task, task, working_task,
+};
+use rmcp::model::{CallToolResult, ContentBlock, DetailedTask, TaskPayload, TaskStatus};
 use serde_json::json;
 use std::time::Duration;
 
@@ -14,6 +16,18 @@ async fn a_created_task_runs_in_the_background_until_its_outcome_arrives() {
 
     assert_eq!(run.created_task(), Some(TASK));
     assert!(matches!(run.task_outcome(), TaskOutcome::Completed(body) if body.contains("finished")));
+}
+
+#[tokio::test]
+async fn images_from_a_completed_task_reach_the_model() {
+    let result =
+        CallToolResult::success(vec![ContentBlock::text("rendered"), ContentBlock::image("aW1n", "image/png")]);
+    let completed = DetailedTask::new(task(TASK, TaskStatus::Completed), completed_task_payload(result));
+    let server = task_server([completed]);
+
+    let run = call_tool(test_agent().mcp_server("tasks", server), DEFERRED, json!({})).await;
+
+    assert!(run.last_user_content().contains(&&llm::ContentBlock::image("aW1n", "image/png")));
 }
 
 #[tokio::test]

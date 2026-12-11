@@ -512,14 +512,11 @@ When using tools that take file paths, always use absolute paths from:
     async fn read_and_track(&self, args: ReadFileArgs) -> Result<Displayed<ReadFileResult>, CodingError> {
         let file_path = args.file_path.clone();
         let location = read_location(&args);
-        if let Some(image) = read_image_file(Path::new(&file_path)).await? {
-            self.mark_read(&file_path);
-            let summary = format!("{}, {}", basename(&file_path), image.mime_type);
-            let meta = ToolResultMeta::new(ToolDisplayMeta::new("Read file", summary)).located(location);
-            let block = ContentBlock::image(BASE64_STANDARD.encode(&image.data), image.mime_type);
-            return Ok(Displayed::new(ReadFileResult::image(file_path, &image), meta).attach(block));
-        }
-        let mut result = read_file_contents(args).await?;
+        let image = read_image_file(Path::new(&file_path)).await?;
+        let mut result = match &image {
+            Some(image) => ReadFileResult::image(file_path.clone(), image),
+            None => read_file_contents(args).await?,
+        };
         let matched = {
             let mut state = self.read_state.lock().expect("read state lock poisoned");
             state.files_read.insert(file_path.clone());
@@ -530,13 +527,21 @@ When using tools that take file paths, always use absolute paths from:
             write!(result.content, "\n\n<system-reminder>\n{}\n</system-reminder>", rule.body).unwrap();
         }
 
-        let mut summary = format!("{}, {} lines", basename(&file_path), result.total_lines);
+        let mut summary = match &image {
+            Some(image) => format!("{}, {}", basename(&file_path), image.mime_type),
+            None => format!("{}, {} lines", basename(&file_path), result.total_lines),
+        };
         if !matched.is_empty() {
             let rule_names: Vec<&str> = matched.iter().map(|r| r.name.as_str()).collect();
             write!(summary, " +rules: {}", rule_names.join(", ")).unwrap();
         }
 
-        Ok(Displayed::new(result, ToolResultMeta::new(ToolDisplayMeta::new("Read file", summary)).located(location)))
+        let meta = ToolResultMeta::new(ToolDisplayMeta::new("Read file", summary)).located(location);
+        let displayed = Displayed::new(result, meta);
+        Ok(match image {
+            Some(image) => displayed.attach(ContentBlock::image(BASE64_STANDARD.encode(&image.data), image.mime_type)),
+            None => displayed,
+        })
     }
 
     fn mark_read(&self, file_path: &str) {

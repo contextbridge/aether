@@ -2,7 +2,7 @@ use aether_core::events::{AgentEvent, ToolEvent};
 use aether_core::mcp::{DeferredToolsClient, McpCatalog};
 use aether_core::testing::{TestAgentBuilder, TestScenario};
 use llm::testing::llm_response;
-use llm::{ToolCallError, ToolCallResult};
+use llm::{ChatMessage, ContentBlock, Context, ToolCallError, ToolCallResult};
 use mcp_utils::testing::CapturedElicitation;
 use serde_json::Value;
 
@@ -11,6 +11,7 @@ pub(super) const CALL_ID: &str = "call-1";
 pub(super) struct ToolRun {
     pub events: Vec<AgentEvent>,
     pub elicitations: Vec<CapturedElicitation>,
+    pub contexts: Vec<Context>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -42,7 +43,7 @@ pub(super) async fn call_tool(agent: TestAgentBuilder, tool: &str, arguments: Va
         .run_with_context()
         .await
         .expect("the test agent runs");
-    ToolRun { events: result.messages, elicitations: result.elicitations }
+    ToolRun { events: result.messages, elicitations: result.elicitations, contexts: result.contexts }
 }
 
 impl ToolRun {
@@ -72,6 +73,19 @@ impl ToolRun {
                 _ => None,
             })
             .expect("the tool call started a background task that finished")
+    }
+
+    pub(super) fn last_user_content(&self) -> Vec<&ContentBlock> {
+        let context = self.contexts.last().expect("the model was called");
+        context
+            .messages()
+            .iter()
+            .filter_map(|message| match message {
+                ChatMessage::User { content, .. } => Some(content),
+                _ => None,
+            })
+            .flatten()
+            .collect()
     }
 
     pub(super) fn tool_events(&self) -> impl Iterator<Item = &ToolEvent> {
