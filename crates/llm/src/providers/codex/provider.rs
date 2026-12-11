@@ -98,7 +98,7 @@ impl StreamingModelProvider for CodexProvider {
 
     fn stream_response(&self, context: &Context) -> LlmResponseStream {
         let provider = self.clone();
-        let context = context.clone();
+        let context = context.receivable_by(self.model().as_ref()).into_owned();
         let token_manager = Arc::clone(&self.token_manager);
 
         let responses = self.responses.stream(async move {

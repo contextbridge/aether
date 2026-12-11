@@ -10,7 +10,7 @@ use crate::providers::openai::wire::{PromptCacheKeySource, reasoning_effort_para
 use crate::tool_schema::normalize_for_xiaomi;
 use crate::{
     AssistantContent, AssistantReply, ChatMessage, ContentBlock, Context, LlmError, LlmModel, LlmResponse,
-    ReasoningEffort, Result, ToolCallRequest, ToolDefinition, tool_result_parts,
+    ReasoningEffort, Result, ToolCallRequest, ToolDefinition, tool_result_media, tool_result_parts,
 };
 
 pub struct ResponsesRequestPolicy {
@@ -171,7 +171,11 @@ fn map_messages(
             }
             ChatMessage::ToolCallResult(result) => {
                 let (call_id, content, is_error) = tool_result_parts(result);
-                let output = if is_error { format!("Error: {content}") } else { content.to_string() };
+                let text = if is_error { format!("Error: {content}") } else { content.to_string() };
+                let output = match tool_result_media(result) {
+                    [] => MessageContent::Text(text),
+                    media => map_user_content(&[&[ContentBlock::text(text)], media].concat())?,
+                };
                 items.push(InputItem::FunctionCallOutput { call_id: call_id.to_string(), output });
             }
             ChatMessage::Error { .. } | ChatMessage::Summary { .. } => {

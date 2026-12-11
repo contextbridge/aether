@@ -52,6 +52,7 @@ impl AgentEvent {
                 name: name.into(),
                 arguments: arguments.into(),
                 result: result.into(),
+                media: Vec::new(),
             },
             result_meta: None,
         })

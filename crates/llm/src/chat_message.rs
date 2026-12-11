@@ -6,6 +6,8 @@ use crate::types::IsoString;
 
 use super::{AssistantReply, MessageId, ToolCallError, ToolCallResult};
 
+const IMAGE_ESTIMATED_BYTES: usize = 8_000;
+
 #[doc = include_str!("docs/content_block.md")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -20,10 +22,15 @@ impl ContentBlock {
         ContentBlock::Text { text: s.into() }
     }
 
+    pub fn image(data: impl Into<String>, mime_type: impl Into<String>) -> Self {
+        ContentBlock::Image { data: data.into(), mime_type: mime_type.into() }
+    }
+
     pub fn estimated_bytes(&self) -> usize {
         match self {
             ContentBlock::Text { text } => text.len(),
-            ContentBlock::Image { data, .. } | ContentBlock::Audio { data, .. } => data.len(),
+            ContentBlock::Image { .. } => IMAGE_ESTIMATED_BYTES,
+            ContentBlock::Audio { data, .. } => data.len(),
         }
     }
 
@@ -163,7 +170,12 @@ impl ChatMessage {
             | ChatMessage::Summary { content, .. } => content.len(),
             ChatMessage::User { content, .. } => content.iter().map(ContentBlock::estimated_bytes).sum(),
             ChatMessage::Assistant { content, .. } => content.estimated_bytes(),
-            ChatMessage::ToolCallResult(Ok(result)) => result.name.len() + result.arguments.len() + result.result.len(),
+            ChatMessage::ToolCallResult(Ok(result)) => {
+                result.name.len()
+                    + result.arguments.len()
+                    + result.result.len()
+                    + result.media.iter().map(ContentBlock::estimated_bytes).sum::<usize>()
+            }
             ChatMessage::ToolCallResult(Err(error)) => {
                 error.name.len() + error.arguments.as_ref().map_or(0, String::len) + error.error.len()
             }
@@ -207,6 +219,7 @@ mod tests {
             name: "read".to_string(),
             arguments: "{}".to_string(),
             result: "ok".to_string(),
+            media: Vec::new(),
         };
         let error = ToolCallError {
             id: "call_retried".to_string(),
@@ -243,6 +256,16 @@ mod tests {
 
         assert_eq!(assistant.clone().reasoning(&summary).build().estimated_bytes(), 12);
         assert_eq!(assistant.reasoning(&summary).encrypted_reasoning("r_1", &encrypted).build().estimated_bytes(), 102);
+    }
+
+    #[test]
+    fn images_are_estimated_by_what_they_cost_the_model_not_their_encoded_size() {
+        let megabyte_image = ContentBlock::image("a".repeat(1_000_000), "image/png");
+        let user = ChatMessage::user_with_id(MessageId::new(), vec![megabyte_image.clone()]);
+        let tool = crate::testing::tool_result_with_media("call_1", "read", "{}", "ok", vec![megabyte_image]);
+
+        assert_eq!(user.estimated_bytes(), 8_000);
+        assert_eq!(tool.estimated_bytes(), "read".len() + "{}".len() + "ok".len() + 8_000);
     }
 
     #[test]

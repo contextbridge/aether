@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
+use std::mem::take;
 
 use crate::providers::openai::wire::Usage;
-use crate::{ChatMessage, ContentBlock, tool_result_parts};
+use crate::{ChatMessage, ContentBlock, tool_result_media, tool_result_parts};
 
 /// Unified custom types for OpenAI-compatible APIs that deviate slightly from the standard.
 /// This handles quirks from providers like `OpenRouter`, Z.ai, and potentially others.
@@ -135,8 +136,12 @@ pub(crate) fn map_messages(
     tool_call_reasoning_placeholder: bool,
 ) -> crate::Result<Vec<CompatibleChatMessage>> {
     let mut result = Vec::new();
+    let mut tool_images = Vec::new();
 
     for message in messages {
+        if !message.is_tool_result() && !tool_images.is_empty() {
+            result.push(CompatibleChatMessage::User { content: map_user_content(&take(&mut tool_images))? });
+        }
         let mapped = match message {
             ChatMessage::System { content, .. } => Some(CompatibleChatMessage::System { content: content.clone() }),
             ChatMessage::User { content, .. } => {
@@ -168,6 +173,11 @@ pub(crate) fn map_messages(
             }
             ChatMessage::ToolCallResult(result) => {
                 let (tool_call_id, content, _) = tool_result_parts(result);
+                let media = tool_result_media(result);
+                if !media.is_empty() {
+                    tool_images.push(ContentBlock::text(format!("Images returned by tool call {tool_call_id}:")));
+                    tool_images.extend_from_slice(media);
+                }
                 Some(CompatibleChatMessage::Tool {
                     content: content.to_string(),
                     tool_call_id: tool_call_id.to_string(),
@@ -181,6 +191,9 @@ pub(crate) fn map_messages(
         if let Some(msg) = mapped {
             result.push(msg);
         }
+    }
+    if !tool_images.is_empty() {
+        result.push(CompatibleChatMessage::User { content: map_user_content(&tool_images)? });
     }
 
     Ok(result)

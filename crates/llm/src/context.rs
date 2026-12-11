@@ -1,4 +1,7 @@
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
+
+use crate::catalog::LlmModel;
 
 use crate::model_settings::ModelSettings;
 use crate::reasoning::ReasoningEffort;
@@ -88,6 +91,21 @@ impl Context {
         }
     }
 
+    pub(crate) fn receivable_by(&self, model: Option<&LlmModel>) -> Cow<'_, Context> {
+        let returned_images = |message: &ChatMessage| matches!(message, ChatMessage::ToolCallResult(Ok(result)) if !result.media.is_empty());
+        if model.is_none_or(LlmModel::supports_image) || !self.messages.iter().any(returned_images) {
+            return Cow::Borrowed(self);
+        }
+
+        let mut context = self.clone();
+        for message in &mut context.messages {
+            if let ChatMessage::ToolCallResult(Ok(result)) = message {
+                result.omit_media();
+            }
+        }
+        Cow::Owned(context)
+    }
+
     pub fn messages(&self) -> &Vec<ChatMessage> {
         &self.messages
     }
@@ -172,18 +190,21 @@ mod tests {
                 name: "tool1".to_string(),
                 arguments: "{}".to_string(),
                 result: "Result 1".to_string(),
+                media: Vec::new(),
             })),
             ChatMessage::ToolCallResult(Ok(ToolCallResult {
                 id: "2".to_string(),
                 name: "tool2".to_string(),
                 arguments: "{}".to_string(),
                 result: "Result 2".to_string(),
+                media: Vec::new(),
             })),
             ChatMessage::ToolCallResult(Ok(ToolCallResult {
                 id: "3".to_string(),
                 name: "tool3".to_string(),
                 arguments: "{}".to_string(),
                 result: "Result 3".to_string(),
+                media: Vec::new(),
             })),
         ];
         Context::new(messages, vec![])

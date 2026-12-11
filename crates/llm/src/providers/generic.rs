@@ -256,6 +256,7 @@ impl GenericProvider {
 impl StreamingModelProvider for GenericProvider {
     fn stream_response(&self, context: &Context) -> LlmResponseStream {
         let identity = self.model();
+        let context = &*context.receivable_by(identity.as_ref());
         let wire_model = self.request_model.as_deref().unwrap_or(&self.model);
         let stream = validate_reasoning(context, identity.as_ref()).and_then(|()| match &self.config.api {
             Api::ChatCompletions(policy) => self.stream_chat_completions(wire_model, context, policy),
@@ -382,7 +383,7 @@ mod tests {
     use crate::providers::anthropic::test_stream::{AnthropicStreamBuilder, anthropic_stream, usage};
     use crate::providers::test_capture_server::{CaptureServer, ProviderFixture, ResponseSpec, hello_context};
     use crate::reasoning::ReasoningControl;
-    use crate::testing::{assistant_message, llm_response, tool_error, tool_result};
+    use crate::testing::{assistant_message, llm_response, tool_error, tool_result, tool_result_with_media};
     use crate::types::IsoString;
     use crate::{
         AssistantReply, ContentBlock, LlmResponse, MessageId, ModelSettings, ProviderErrorKind, ReasoningEffort,
@@ -1487,7 +1488,7 @@ mod tests {
             reply.push(&response);
             if let LlmResponse::ToolRequestComplete { tool_call } = response {
                 let ToolCallRequest { id, name, arguments } = tool_call;
-                results.push(Ok(ToolCallResult { id, name, arguments, result: "ok".to_string() }));
+                results.push(Ok(ToolCallResult { id, name, arguments, result: "ok".to_string(), media: Vec::new() }));
             }
         }
         let mut context = Context::new(vec![ChatMessage::user("Hello")], vec![]);
@@ -1499,6 +1500,104 @@ mod tests {
 
         let (captured, _) = fixture.run(&context).await;
         captured.body["messages"].clone()
+    }
+
+    #[tokio::test]
+    async fn anthropic_receives_tool_images_inside_the_tool_result() {
+        let body = captured_image_read(&ANTHROPIC, Vision::Sighted).await;
+
+        assert_eq!(
+            body["messages"][2]["content"][0]["content"],
+            json!([
+                { "type": "text", "text": "filePath: shot.png" },
+                { "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": "aW1n" } }
+            ])
+        );
+        assert_eq!(body["messages"][2]["content"][1]["content"], "no images here");
+    }
+
+    #[tokio::test]
+    async fn responses_receive_tool_images_inside_the_function_call_output() {
+        let body = captured_image_read(&XIAOMI, Vision::Sighted).await;
+        let outputs: Vec<_> =
+            body["input"].as_array().unwrap().iter().filter(|item| item["type"] == "function_call_output").collect();
+
+        assert_eq!(
+            outputs[0]["output"],
+            json!([
+                { "type": "input_text", "text": "filePath: shot.png" },
+                { "type": "input_image", "detail": "auto", "image_url": "data:image/png;base64,aW1n" }
+            ])
+        );
+        assert_eq!(outputs[1]["output"], "no images here");
+    }
+
+    #[tokio::test]
+    async fn chat_completions_receive_tool_images_in_a_user_message_after_the_tool_results() {
+        let body = captured_image_read(&GEMINI, Vision::Sighted).await;
+
+        assert_eq!(
+            body["messages"].as_array().unwrap()[2..],
+            [
+                json!({ "role": "tool", "content": "filePath: shot.png", "tool_call_id": "call_1" }),
+                json!({ "role": "tool", "content": "no images here", "tool_call_id": "call_2" }),
+                json!({ "role": "user", "content": [
+                    { "type": "text", "text": "Images returned by tool call call_1:" },
+                    { "type": "image_url", "image_url": { "url": "data:image/png;base64,aW1n" } }
+                ]}),
+                json!({ "role": "user", "content": "What do you see?" }),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn models_without_image_input_are_told_the_tool_images_were_omitted() {
+        let body = captured_image_read(&DEEPSEEK, Vision::Blind).await;
+
+        assert_eq!(
+            body["messages"].as_array().unwrap()[2..],
+            [
+                json!({
+                    "role": "tool",
+                    "content": "filePath: shot.png\n[1 image omitted: this model cannot view images]",
+                    "tool_call_id": "call_1"
+                }),
+                json!({ "role": "tool", "content": "no images here", "tool_call_id": "call_2" }),
+                json!({ "role": "user", "content": "What do you see?" }),
+            ]
+        );
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Vision {
+        Sighted,
+        Blind,
+    }
+
+    async fn captured_image_read(config: &'static ProviderConfig, vision: Vision) -> serde_json::Value {
+        let model = LlmModel::all()
+            .iter()
+            .find(|model| {
+                model.provider_enum() == config.provider && model.supports_image() == (vision == Vision::Sighted)
+            })
+            .expect("the catalog has a matching model");
+        let mut fixture = ProviderFixture::builder(config).model(&model.model_id()).build().await;
+        let image = ContentBlock::image("aW1n", "image/png");
+        let context = Context::new(
+            vec![
+                ChatMessage::user("Read both"),
+                assistant_message()
+                    .tool_call("call_1", "read_file", "{}")
+                    .tool_call("call_2", "read_file", "{}")
+                    .build(),
+                tool_result_with_media("call_1", "read_file", "{}", "filePath: shot.png", vec![image]),
+                tool_result("call_2", "read_file", "{}", "no images here"),
+                ChatMessage::user("What do you see?"),
+            ],
+            vec![],
+        );
+
+        fixture.run(&context).await.0.body
     }
 
     fn assert_successful_stream(responses: &[Result<LlmResponse>]) {

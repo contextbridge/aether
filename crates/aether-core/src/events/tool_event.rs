@@ -142,6 +142,7 @@ pub fn task_created_result(request: &ToolCallRequest, task_id: &str) -> ToolCall
         result: format!(
             "This tool is running as a background task, id: {task_id}. The result will be automatically injected into context when it completes, you may continue working."
         ),
+        media: Vec::new(),
     }
 }
 

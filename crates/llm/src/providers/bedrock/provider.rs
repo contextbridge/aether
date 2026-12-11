@@ -123,7 +123,8 @@ impl StreamingModelProvider for BedrockProvider {
         if let Err(error) = validate_reasoning(context, self.target.identity.as_ref()) {
             return error_stream(error);
         }
-        let (target, context) = (self.target.clone(), context.clone());
+        let context = context.receivable_by(self.target.identity.as_ref()).into_owned();
+        let target = self.target.clone();
 
         match target.identity.as_ref().and_then(LlmModel::transport) {
             None => converse::stream(&self.client, target, context, self.idle_timeout),
