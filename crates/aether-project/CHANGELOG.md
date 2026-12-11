@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.6.9](https://github.com/contextbridge/aether/compare/aether-project-v0.6.8...aether-project-v0.6.9) - 2026-12-11
+
+### Other
+
+- updated the following local packages: aether-llm, aether-agent-core
+
 ## [0.6.8](https://github.com/contextbridge/aether/compare/aether-project-v0.6.7...aether-project-v0.6.8) - 2026-12-11
 
 ### Added

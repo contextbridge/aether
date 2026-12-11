@@ -1,6 +1,6 @@
 [package]
 name = "aether-schemas"
-version = "0.3.10"
+version = "0.3.11"
 edition = "2024"
 description = "Schema generation utilities for Aether SDK codegen"
 license = "MIT"
@@ -15,9 +15,9 @@ dist = false
 workspace = true
 
 [dependencies]
-aether-cli = { package = "aether-agent-cli", path = "../aether-cli", version = "0.10.8" }
-aether-core = { package = "aether-agent-core", path = "../aether-core", version = "0.10.8" }
-aether-evals = { path = "../aether-evals", version = "0.6.8" }
-aether-project = { path = "../aether-project", version = "0.6.8" }
-llm = { package = "aether-llm", path = "../llm", version = "0.10.7" }
+aether-cli = { package = "aether-agent-cli", path = "../aether-cli", version = "0.10.9" }
+aether-core = { package = "aether-agent-core", path = "../aether-core", version = "0.10.9" }
+aether-evals = { path = "../aether-evals", version = "0.6.9" }
+aether-project = { path = "../aether-project", version = "0.6.9" }
+llm = { package = "aether-llm", path = "../llm", version = "0.10.8" }
 utils = { package = "aether-utils", path = "../utils", version = "0.4.1" }

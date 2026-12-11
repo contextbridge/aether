@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.8.3](https://github.com/contextbridge/aether/compare/aether-mcp-utils-v0.8.2...aether-mcp-utils-v0.8.3) - 2026-12-11
+
+### Added
+
+- let models read images through read_file and MCP tool results ([#747](https://github.com/contextbridge/aether/pull/747))
+
 ## [0.8.2](https://github.com/contextbridge/aether/compare/aether-mcp-utils-v0.8.1...aether-mcp-utils-v0.8.2) - 2026-12-05
 
 ### Other

@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.9](https://github.com/contextbridge/aether/compare/aether-mcp-servers-v0.9.8...aether-mcp-servers-v0.9.9) - 2026-12-11
+
+### Added
+
+- let models read images through read_file and MCP tool results ([#747](https://github.com/contextbridge/aether/pull/747))
+
 ## [0.9.8](https://github.com/contextbridge/aether/compare/aether-mcp-servers-v0.9.7...aether-mcp-servers-v0.9.8) - 2026-12-11
 
 ### Added
