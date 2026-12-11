@@ -24,6 +24,26 @@ async fn read_file_appends_rules_matched_from_configured_rules_dirs() -> TestRes
 }
 
 #[tokio::test]
+async fn read_file_appends_rules_matched_by_an_image_path() -> TestResult {
+    let files = TestWorkspace::new()
+        .file(
+            ".claude/rules/screenshots.md",
+            "---\ndescription: Screenshot conventions\npaths:\n  - \"assets/**/*.png\"\n---\nScreenshots show the old UI.\n",
+        )
+        .file("assets/shot.png", b"\x89PNG\r\n\x1a\npixels".as_slice());
+    let workspace =
+        CodingWorkspace::with(files, |root| CodingMcp::new(root).with_rules_dirs(&[root.join(".claude/rules")])).await;
+
+    let (result, meta) =
+        workspace.client.call_displayed("read_file", json!({ "filePath": workspace.path("assets/shot.png") })).await?;
+
+    assert_eq!(meta["display"]["value"], "shot.png, image/png +rules: screenshots");
+    let content = result["content"].as_str().unwrap_or_default();
+    assert!(content.contains("<system-reminder>\nScreenshots show the old UI.\n</system-reminder>"), "{content}");
+    Ok(())
+}
+
+#[tokio::test]
 async fn read_file_does_not_auto_load_rules_without_rules_dirs() -> TestResult {
     let workspace = CodingWorkspace::new().await;
     workspace.write(
