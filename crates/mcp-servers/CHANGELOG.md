@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.10](https://github.com/contextbridge/aether/compare/aether-mcp-servers-v0.9.9...aether-mcp-servers-v0.9.10) - 2026-12-11
+
+### Fixed
+
+- *(mcp)* pass background task images to the model and apply read rules to images ([#749](https://github.com/contextbridge/aether/pull/749))
+
 ## [0.9.9](https://github.com/contextbridge/aether/compare/aether-mcp-servers-v0.9.8...aether-mcp-servers-v0.9.9) - 2026-12-11
 
 ### Added

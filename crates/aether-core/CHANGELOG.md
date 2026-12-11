@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.10](https://github.com/contextbridge/aether/compare/aether-agent-core-v0.10.9...aether-agent-core-v0.10.10) - 2026-12-11
+
+### Fixed
+
+- *(mcp)* pass background task images to the model and apply read rules to images ([#749](https://github.com/contextbridge/aether/pull/749))
+
 ## [0.10.9](https://github.com/contextbridge/aether/compare/aether-agent-core-v0.10.8...aether-agent-core-v0.10.9) - 2026-12-11
 
 ### Added
