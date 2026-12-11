@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.10](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.9...aether-agent-cli-v0.10.10) - 2026-12-11
+
+### Other
+
+- updated the following local packages: aether-agent-core, aether-mcp-servers, aether-project, aether-sessions, aether-telemetry
+
 ## [0.10.9](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.8...aether-agent-cli-v0.10.9) - 2026-12-11
 
 ### Added
