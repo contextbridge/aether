@@ -750,11 +750,15 @@ mod tests {
     use crate::acp::session::model::ValidatedMode;
     use llm::ReasoningEffort as RE;
 
-    const SONNET: &str = "anthropic:claude-sonnet-4-5";
+    const SONNET: &str = "anthropic:claude-sonnet-4-6";
     const DEEPSEEK: &str = "deepseek:deepseek-v4-flash";
+    const NO_MAX_EFFORT: &str = "anthropic:claude-opus-4-5";
 
     fn available_models() -> Vec<LlmModel> {
-        [SONNET, "anthropic:claude-opus-4-6", DEEPSEEK].into_iter().map(|s| s.parse().expect("valid model")).collect()
+        [SONNET, "anthropic:claude-opus-4-6", NO_MAX_EFFORT, DEEPSEEK]
+            .into_iter()
+            .map(|s| s.parse().expect("valid model"))
+            .collect()
     }
 
     fn validated_modes() -> Modes {
@@ -779,7 +783,8 @@ mod tests {
 
     #[test]
     fn unsupported_reasoning_effort_is_rejected() {
-        let (result, state) = apply(SONNET, Some(RE::High), None, &ConfigSetting::ReasoningEffort(Some(RE::Max)));
+        let (result, state) =
+            apply(NO_MAX_EFFORT, Some(RE::High), None, &ConfigSetting::ReasoningEffort(Some(RE::Max)));
 
         assert!(result.is_err());
         assert_eq!(state.reasoning_effort, Some(RE::High));
@@ -796,7 +801,7 @@ mod tests {
     #[test]
     fn model_change_clamps_reasoning_effort_to_nearest_supported_level() {
         let (result, state) =
-            apply("anthropic:claude-opus-4-6", Some(RE::Max), None, &ConfigSetting::Model(SONNET.into()));
+            apply("anthropic:claude-opus-4-6", Some(RE::Max), None, &ConfigSetting::Model(NO_MAX_EFFORT.into()));
 
         assert!(result.is_ok());
         assert_eq!(state.reasoning_effort, Some(RE::High));

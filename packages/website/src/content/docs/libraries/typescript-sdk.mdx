@@ -46,7 +46,7 @@ await AetherSession.start({
 
 await AetherSession.start({
   cwd: "/path/to/repo",
-  model: "anthropic:claude-sonnet-4-5",
+  model: "anthropic:claude-sonnet-4-6",
   reasoningEffort: "high",
 });
 ```
@@ -59,7 +59,7 @@ await AetherSession.start({
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cwd`                 | Working directory for the spawned `aether acp` process. Defaults to `process.cwd()`.                                                                                                                                       |
 | `agent`               | Agent name from `.aether/settings.json`.                                                                                                                                                                                   |
-| `model`               | Direct model id, such as `anthropic:claude-sonnet-4-5`.                                                                                                                                                                    |
+| `model`               | Direct model id, such as `anthropic:claude-sonnet-4-6`.                                                                                                                                                                    |
 | `reasoningEffort`     | `"default"`, `"disabled"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"`, or `"max"` when using a direct model. `"disabled"` must be supported by the model and adapter.                                              |
 | `settings`            | Inline Aether settings object using the `.aether/settings.json` shape. SDK-hosted and external MCP servers live here under `mcps`.                                                                                         |
 | `settingsFile`        | Path to an alternate settings JSON file.                                                                                                                                                                                   |
@@ -121,7 +121,7 @@ for await (const event of runHeadless({
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `prompt`       | Required. Prompt text to run.                                                                                                                        |
 | `agent`        | Named agent from `.aether/settings.json`. Mutually exclusive with `model`.                                                                           |
-| `model`        | Direct model id, such as `anthropic:claude-sonnet-4-5`. Mutually exclusive with `agent`.                                                             |
+| `model`        | Direct model id, such as `anthropic:claude-sonnet-4-6`. Mutually exclusive with `agent`.                                                             |
 | `cwd`          | Working directory. Defaults to `process.cwd()`.                                                                                                      |
 | `settings`     | Inline Aether settings object. Mutually exclusive with `settingsFile`.                                                                               |
 | `settingsFile` | Path to an alternate settings JSON file.                                                                                                             |
@@ -233,14 +233,14 @@ await using session = await AetherSession.start({
       {
         name: "planner",
         description: "Planner",
-        model: "anthropic:claude-sonnet-4-5",
+        model: "anthropic:claude-sonnet-4-6",
         userInvocable: true,
         mcps: [planner.spec],
       },
       {
         name: "reviewer",
         description: "Reviewer",
-        model: "anthropic:claude-sonnet-4-5",
+        model: "anthropic:claude-sonnet-4-6",
         userInvocable: true,
         mcps: [reviewer.spec],
       },

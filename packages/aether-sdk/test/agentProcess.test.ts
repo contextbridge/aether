@@ -35,7 +35,7 @@ describe("buildAetherAcpCommand()", () => {
         },
         agents: [],
       },
-      model: "anthropic:claude-sonnet-4-5",
+      model: "anthropic:claude-sonnet-4-6",
       reasoningEffort: "high",
       traceContext: TRACE_CONTEXT,
       providers: {
@@ -73,7 +73,7 @@ describe("buildAetherAcpCommand()", () => {
         },
         agents: [],
       },
-      model: "anthropic:claude-sonnet-4-5",
+      model: "anthropic:claude-sonnet-4-6",
       reasoningEffort: "high",
       traceContext: TRACE_CONTEXT,
     });
@@ -119,7 +119,7 @@ describe("buildAetherAcpCommand()", () => {
       buildAetherAcpCommand({
         binaryPath: FAKE_AETHER,
         agent: "planner",
-        model: "anthropic:claude-sonnet-4-5",
+        model: "anthropic:claude-sonnet-4-6",
       } as never),
     ).toThrow(/agent and model/);
   });

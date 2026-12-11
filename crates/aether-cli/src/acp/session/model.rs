@@ -202,10 +202,9 @@ impl Modes {
 }
 
 /// Pick a default model from the available list.
-/// Prefers Claude Sonnet 4.5 (latest alias), then first available.
+/// Prefers Claude Sonnet 4.6, then first available.
 pub(crate) fn pick_default_model(available: &[LlmModel]) -> Option<&LlmModel> {
-    // Prefer claude-sonnet-4-5 (latest alias)
-    available.iter().find(|m| m.model_id() == "claude-sonnet-4-5").or_else(|| available.first())
+    available.iter().find(|m| m.model_id() == "claude-sonnet-4-6").or_else(|| available.first())
 }
 
 pub(crate) fn get_all_models(discovered: &[LlmModel]) -> Vec<LlmModel> {
@@ -228,7 +227,7 @@ mod tests {
 
     fn test_models() -> Vec<LlmModel> {
         vec![
-            LlmModel::Anthropic(AnthropicModel::ClaudeSonnet45),
+            LlmModel::Anthropic(AnthropicModel::ClaudeSonnet46),
             LlmModel::Anthropic(AnthropicModel::ClaudeOpus46),
             LlmModel::DeepSeek(DeepSeekModel::DeepseekV4Flash),
             LlmModel::Bedrock(BedrockModel::Foundation(BedrockFoundationModel::AnthropicClaudeSonnet4520250929V10)),
@@ -249,7 +248,7 @@ mod tests {
 
     fn test_specs_with_modes() -> Vec<AgentSpec> {
         vec![
-            spec("Planner", "anthropic:claude-sonnet-4-5", Some(ReasoningEffort::High)),
+            spec("Planner", "anthropic:claude-sonnet-4-6", Some(ReasoningEffort::High)),
             spec("Coder", "deepseek:deepseek-v4-flash", None),
         ]
     }
@@ -288,7 +287,7 @@ mod tests {
     }
 
     fn model_option() -> SessionConfigOption {
-        build_model_config_option(&test_models(), "anthropic:claude-sonnet-4-5", LlmModel::all(), &fake_store())
+        build_model_config_option(&test_models(), "anthropic:claude-sonnet-4-6", LlmModel::all(), &fake_store())
     }
 
     fn config_opts(model: &str, effort: Option<ReasoningEffort>) -> Vec<SessionConfigOption> {
@@ -297,7 +296,7 @@ mod tests {
 
     #[test]
     fn config_options_include_mode_option_with_mode_category() {
-        let options = config_opts("anthropic:claude-sonnet-4-5", Some(ReasoningEffort::High));
+        let options = config_opts("anthropic:claude-sonnet-4-6", Some(ReasoningEffort::High));
         assert_eq!(find_option(&options, "mode").category, Some(SessionConfigOptionCategory::Mode));
     }
 
@@ -344,12 +343,12 @@ mod tests {
     fn parse_available_spec_known_and_unknown() {
         let models = test_models();
         for (input, expected) in [
-            ("anthropic:claude-sonnet-4-5", true),
+            ("anthropic:claude-sonnet-4-6", true),
             ("deepseek:deepseek-v4-flash", true),
             ("anthropic:not-real", false),
             ("mystery:some-model", false),
-            ("anthropic:claude-sonnet-4-5,deepseek:deepseek-v4-flash", true),
-            ("anthropic:claude-sonnet-4-5,mystery:nope", false),
+            ("anthropic:claude-sonnet-4-6,deepseek:deepseek-v4-flash", true),
+            ("anthropic:claude-sonnet-4-6,mystery:nope", false),
         ] {
             assert_eq!(parse_available_spec(&models, input).is_some(), expected, "parse_available_spec({input})");
         }

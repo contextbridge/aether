@@ -70,7 +70,7 @@ fn server_args_defaults_and_overrides() {
 #[test]
 fn server_args_reuse_acp_validation() {
     for arguments in [
-        vec!["server", "--agent", "Build", "--model", "anthropic:claude-sonnet-4-5"],
+        vec!["server", "--agent", "Build", "--model", "anthropic:claude-sonnet-4-6"],
         vec!["server", "--settings-json", "{}", "--settings-file", "settings.json"],
         vec!["server", "--options-json", "{}", "--agent", "Build"],
     ] {

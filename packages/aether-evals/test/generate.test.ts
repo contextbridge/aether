@@ -63,7 +63,7 @@ describe("generate", () => {
   it("returns the model's response text", async () => {
     const result = await generate("say hi", {
       binaryPath: fakeBinary,
-      model: "anthropic:claude-sonnet-4-5",
+      model: "anthropic:claude-sonnet-4-6",
       env: baseEnv({ FAKE_GENERATE_RESPONSE: "hello world" }),
     });
 
@@ -74,13 +74,13 @@ describe("generate", () => {
     const capture = join(scratch, "capture.json");
     await generate("the prompt body", {
       binaryPath: fakeBinary,
-      model: "anthropic:claude-sonnet-4-5",
+      model: "anthropic:claude-sonnet-4-6",
       system: "be terse",
       env: baseEnv({ FAKE_GENERATE_CAPTURE: capture }),
     });
 
     const captured = JSON.parse(await readFile(capture, "utf8"));
-    expect(captured.model).toBe("anthropic:claude-sonnet-4-5");
+    expect(captured.model).toBe("anthropic:claude-sonnet-4-6");
     expect(captured.prompt).toBe("the prompt body");
     expect(captured.system).toBe("be terse");
     expect(captured.argv).toContain("--output");
@@ -91,7 +91,7 @@ describe("generate", () => {
     const capture = join(scratch, "capture.json");
     await generate("grade deterministically", {
       binaryPath: fakeBinary,
-      model: "anthropic:claude-sonnet-4-5",
+      model: "anthropic:claude-sonnet-4-6",
       temperature: 0,
       topP: 0.5,
       maxTokens: 64,
@@ -118,7 +118,7 @@ describe("generate", () => {
     const capture = join(scratch, "capture.json");
     const verdict = await generate("grade the run", {
       binaryPath: fakeBinary,
-      model: "anthropic:claude-sonnet-4-5",
+      model: "anthropic:claude-sonnet-4-6",
       schema: z.object({ passed: z.boolean(), reason: z.string() }),
       env: baseEnv({
         FAKE_GENERATE_CAPTURE: capture,
@@ -136,7 +136,7 @@ describe("generate", () => {
     await expect(
       generate("grade the run", {
         binaryPath: fakeBinary,
-        model: "anthropic:claude-sonnet-4-5",
+        model: "anthropic:claude-sonnet-4-6",
         schema: z.object({ passed: z.boolean(), reason: z.string() }),
         env: baseEnv({ FAKE_GENERATE_RESPONSE: '{"passed":"yes"}' }),
       }),
@@ -159,7 +159,7 @@ describe("generate", () => {
     await expect(
       generate("p", {
         binaryPath: fakeBinary,
-        model: "anthropic:claude-sonnet-4-5",
+        model: "anthropic:claude-sonnet-4-6",
         env: baseEnv({
           FAKE_GENERATE_EXIT: "1",
           FAKE_GENERATE_STDERR: "model unavailable",
@@ -172,7 +172,7 @@ describe("generate", () => {
     await expect(
       generate("p", {
         binaryPath: fakeBinary,
-        model: "anthropic:claude-sonnet-4-5",
+        model: "anthropic:claude-sonnet-4-6",
         env: baseEnv({ FAKE_GENERATE_RAW_STDOUT: "this is not json" }),
       }),
     ).rejects.toThrow(/Failed to parse aether generate output as JSON/);

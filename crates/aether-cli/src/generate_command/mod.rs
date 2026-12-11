@@ -12,7 +12,7 @@ use thiserror::Error;
 
 #[derive(clap::Args)]
 pub struct GenerateArgs {
-    /// Model to call, as `provider:model` (e.g. `anthropic:claude-sonnet-4-5`).
+    /// Model to call, as `provider:model` (e.g. `anthropic:claude-sonnet-4-6`).
     #[arg(long)]
     pub model: String,
 

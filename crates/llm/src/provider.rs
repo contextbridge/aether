@@ -20,7 +20,7 @@ pub type LlmResponseStream = Pin<Box<dyn Stream<Item = LlmResult<LlmResponse>> +
 pub trait StreamingModelProvider: Send + Sync {
     fn stream_response(&self, context: &Context) -> LlmResponseStream;
 
-    /// Provider and model, e.g. `Anthropic (claude-sonnet-4-5)`.
+    /// Provider and model, e.g. `Anthropic (claude-sonnet-4-6)`.
     fn display_name(&self) -> String {
         self.model()
             .map_or_else(|| "Unknown model".to_string(), |model| display_name(model.provider_enum(), &model.model_id()))

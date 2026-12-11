@@ -46,7 +46,7 @@ describe("runHeadless()", () => {
       runHeadless({
         binaryPath: FAKE_AETHER,
         prompt: "call the tool",
-        model: "anthropic:claude-sonnet-4-5",
+        model: "anthropic:claude-sonnet-4-6",
         settings: { agents: [], mcps: [weather.spec] },
         providers: {
           bedrock: {
@@ -76,7 +76,7 @@ describe("runHeadless()", () => {
     expect(options).toMatchObject({
       prompt: "call the tool",
       settings: { agents: [] },
-      model: "anthropic:claude-sonnet-4-5",
+      model: "anthropic:claude-sonnet-4-6",
       output: "json",
       events: ["tool_call", "turn_ended"],
       traceContext: TRACE_ID_CONTEXT,
@@ -256,7 +256,7 @@ describe("runHeadless()", () => {
           binaryPath: FAKE_AETHER,
           prompt: "hello",
           agent: "planner",
-          model: "anthropic:claude-sonnet-4-5",
+          model: "anthropic:claude-sonnet-4-6",
         } as never),
       ),
     ).rejects.toThrow(/agent and model/);

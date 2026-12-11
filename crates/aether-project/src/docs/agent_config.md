@@ -7,7 +7,7 @@ A user-invocable agent with its own prompt and a read-only tool allowlist:
 {
   "name": "Review",
   "description": "Reviews diffs and suggests changes",
-  "model": "anthropic:claude-sonnet-4-5-20250929",
+  "model": "anthropic:claude-sonnet-4-6",
   "userInvocable": true,
   "prompts": [".aether/REVIEW.md"],
   "tools": { "allow": [{ "readOnly": true }] }
@@ -20,7 +20,7 @@ A deterministic judge agent that pins sampling via `modelSettings`:
 {
   "name": "Judge",
   "description": "Grades responses against a rubric",
-  "model": "anthropic:claude-sonnet-4-5-20250929",
+  "model": "anthropic:claude-sonnet-4-6",
   "userInvocable": true,
   "modelSettings": { "temperature": 0, "maxTokens": 1024 }
 }

@@ -37,7 +37,7 @@ use tokio_stream::StreamExt;
 async fn main() -> llm::Result<()> {
     let parser = ModelProviderParser::default();
     let connections = ProviderConnectionOverrides::default();
-    let (provider, _model) = parser.parse("anthropic:claude-sonnet-4-5-20250929", &connections).await?;
+    let (provider, _model) = parser.parse("anthropic:claude-sonnet-4-6", &connections).await?;
 
     let context = Context::new(
         vec![ChatMessage::User {
@@ -125,7 +125,7 @@ let reply = AssistantReply::from(vec![
 ]);
 context.push_assistant_turn(
     MessageId::new(),
-    "anthropic:claude-sonnet-4-5-20250929".parse().ok(),
+    "anthropic:claude-sonnet-4-6".parse().ok(),
     reply,
     vec![Ok(ToolCallResult {
         id: "call_1".into(),
@@ -150,7 +150,7 @@ let parser = ModelProviderParser::default();
 let connections = ProviderConnectionOverrides::default();
 
 // Cloud providers (need API keys in env)
-let (provider, _) = parser.parse("anthropic:claude-sonnet-4-5-20250929", &connections).await.unwrap();
+let (provider, _) = parser.parse("anthropic:claude-sonnet-4-6", &connections).await.unwrap();
 let (provider, _) = parser.parse("openai:gpt-4o", &connections).await.unwrap();
 let (provider, _) = parser.parse("openrouter:moonshotai/kimi-k2", &connections).await.unwrap();
 
@@ -171,7 +171,7 @@ use llm::{Context, ModelSettings};
 
 let provider = GenericProvider::from_env(&ANTHROPIC)
     .unwrap()
-    .with_model("claude-sonnet-4-5-20250929");
+    .with_model("claude-sonnet-4-6");
 
 let mut context = Context::new(Vec::new(), Vec::new());
 context.set_model_settings(ModelSettings {
@@ -186,7 +186,7 @@ context.set_model_settings(ModelSettings {
 
 | Provider | Example model string | Env var |
 |----------|---------------------|---------|
-| Anthropic | `anthropic:claude-sonnet-4-5-20250929` | `ANTHROPIC_API_KEY` |
+| Anthropic | `anthropic:claude-sonnet-4-6` | `ANTHROPIC_API_KEY` |
 | `OpenAI` | `openai:gpt-4o` | `OPENAI_API_KEY` |
 | `OpenRouter` | `openrouter:moonshotai/kimi-k2` | `OPENROUTER_API_KEY` |
 | Xiaomi | `xiaomi:mimo-v2.6-pro` | `XIAOMI_API_KEY` |

@@ -723,7 +723,7 @@ pub(crate) fn validate_prompt_support(model_value: &str, content: &[ContentBlock
 mod tests {
     use super::*;
 
-    const SONNET: &str = "anthropic:claude-sonnet-4-5";
+    const SONNET: &str = "anthropic:claude-sonnet-4-6";
     const AUDIO_ONLY: &str = "bedrock:mistral.voxtral-small-24b-2507";
 
     fn text_only_model() -> LlmModel {

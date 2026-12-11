@@ -364,7 +364,7 @@ mod tests {
 
     #[test]
     fn model_pricing_comes_from_provider_catalog() {
-        let model: LlmModel = "anthropic:claude-sonnet-4-5".parse().unwrap();
+        let model: LlmModel = "anthropic:claude-sonnet-4-6".parse().unwrap();
 
         assert_eq!(
             model.pricing(),
@@ -419,6 +419,7 @@ mod tests {
             ReasoningEffort::Max,
         ];
         for (id, context_window) in [
+            ("gpt-6.3-astra", 500_000),
             ("gpt-6.2-sol", 500_000),
             ("gpt-6.2-astra", 500_000),
             ("gpt-6.1-sol", 500_000),
@@ -540,7 +541,13 @@ mod tests {
         let claude: LlmModel = "anthropic:claude-opus-4-6".parse().unwrap();
         assert_eq!(
             claude.reasoning_levels(),
-            &[ReasoningEffort::Low, ReasoningEffort::Medium, ReasoningEffort::High, ReasoningEffort::Max,]
+            &[
+                ReasoningEffort::Disabled,
+                ReasoningEffort::Low,
+                ReasoningEffort::Medium,
+                ReasoningEffort::High,
+                ReasoningEffort::Max,
+            ]
         );
     }
 

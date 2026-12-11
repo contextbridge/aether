@@ -41,7 +41,7 @@ mod tests {
     fn parses_each_config_option() {
         let cases = [
             ("mode", "Planner", ConfigSetting::Mode("Planner".into())),
-            ("model", "anthropic:claude-sonnet-4-5", ConfigSetting::Model("anthropic:claude-sonnet-4-5".into())),
+            ("model", "anthropic:claude-sonnet-4-6", ConfigSetting::Model("anthropic:claude-sonnet-4-6".into())),
             ("reasoning_effort", "high", ConfigSetting::ReasoningEffort(Some(ReasoningEffort::High))),
             ("reasoning_effort", "max", ConfigSetting::ReasoningEffort(Some(ReasoningEffort::Max))),
             ("reasoning_effort", "", ConfigSetting::ReasoningEffort(None)),

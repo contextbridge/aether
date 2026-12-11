@@ -13,7 +13,7 @@ export const sessionUsageFactory = Factory.define<SessionUsageEvent>(() => ({
   purpose: "chat",
   model: {
     provider: "anthropic",
-    model_id: "claude-sonnet-4-5",
+    model_id: "claude-sonnet-4-6",
     pricing: {
       input_per_million: 10,
       output_per_million: 20,

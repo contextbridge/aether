@@ -187,7 +187,7 @@ impl TestSessionBuilder<'_> {
         let runtime = Runtime { agent_tx, agent_rx, agent_handle, mcp };
         let factory = Arc::new(StubRuntimeFactory { runtime: Mutex::new(Some((runtime, elicitations))) });
 
-        let default_model: llm::catalog::LlmModel = "anthropic:claude-sonnet-4-5".parse().expect("test model parses");
+        let default_model: llm::catalog::LlmModel = "anthropic:claude-sonnet-4-6".parse().expect("test model parses");
         let mut specs = SessionAgents::new(AgentCatalog::empty(PathBuf::from("/tmp")));
         specs.set_default(AgentSpec::bare(&default_model, None, Vec::new()));
         let config = SessionConfigState::with_selection(model, None, None);
@@ -531,7 +531,7 @@ impl AcpTestHarness {
         let meta = SessionMeta {
             session_id: session_id.to_string(),
             cwd: cwd.to_path_buf(),
-            model: "anthropic:claude-sonnet-4-5".to_string(),
+            model: "anthropic:claude-sonnet-4-6".to_string(),
             selected_mode: None,
             created_at: created_at.to_string(),
         };
@@ -612,7 +612,7 @@ impl AcpTestHarness {
             Arc::new(FakeRuntimeFactory { cwd: PathBuf::from("/tmp"), agents, control: self.runtime_control.clone() });
         let initial_agent = selected_mode.clone().unwrap_or_else(|| "Planner".to_string());
         let session_id = SessionId::new(session_id);
-        let config = SessionConfigState::with_selection("anthropic:claude-sonnet-4-5".to_string(), selected_mode, None);
+        let config = SessionConfigState::with_selection("anthropic:claude-sonnet-4-6".to_string(), selected_mode, None);
         let init = SessionActorInit {
             active_agent: AgentKey::Named(initial_agent),
             transcript: events,
@@ -994,7 +994,7 @@ fn switching_modes() -> Modes {
     Modes::new(vec![
         ValidatedMode {
             name: "Planner".to_string(),
-            model: "anthropic:claude-sonnet-4-5".to_string(),
+            model: "anthropic:claude-sonnet-4-6".to_string(),
             reasoning_effort: None,
         },
         ValidatedMode { name: "Coder".to_string(), model: text_only_model(), reasoning_effort: None },
@@ -1013,7 +1013,7 @@ fn fake_agent_spec(name: &str) -> AgentSpec {
     AgentSpec {
         name: name.to_string(),
         description: format!("{name} test agent"),
-        model: "anthropic:claude-sonnet-4-5".to_string(),
+        model: "anthropic:claude-sonnet-4-6".to_string(),
         prompts: vec![Prompt::text(&format!("{name} system prompt"))],
         exposure: AgentSpecExposure::user_only(),
         ..AgentSpec::default()

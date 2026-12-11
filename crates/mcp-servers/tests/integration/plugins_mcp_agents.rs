@@ -136,7 +136,7 @@ async fn embedded_subagents_use_runtime_catalog_instead_of_checkout_settings() {
     {
       "name": "runtime-explorer",
       "description": "Runtime supplied explorer",
-      "model": "anthropic:claude-sonnet-4-5",
+      "model": "anthropic:claude-sonnet-4-6",
       "agentInvocable": true,
       "prompts": [{"type":"text","text":"Use runtime settings."}]
     }
@@ -174,7 +174,7 @@ async fn test_spawn_agent_with_coding_mcp_from_settings_catalog() {
     {
       "name": "coder",
       "description": "A coding agent with file access",
-      "model": "anthropic:claude-sonnet-4-5",
+      "model": "anthropic:claude-sonnet-4-6",
       "agentInvocable": true,
       "prompts": [{"type":"file","path":".aether/prompts/coder.md"}],
       "mcps": [{"type":"file","path":".aether/mcp/coder.json"}]
@@ -457,7 +457,7 @@ fn create_project_with_invocable_agent() -> TestWorkspace {
     {
       "name": "coder",
       "description": "A coding agent",
-      "model": "anthropic:claude-sonnet-4-5",
+      "model": "anthropic:claude-sonnet-4-6",
       "agentInvocable": true,
       "prompts": [{"type":"file","path":".aether/prompts/coder.md"}]
     }
@@ -474,7 +474,7 @@ async fn create_project_with_blocked_agent() -> TestResult<(TestWorkspace, TcpLi
         "agents": [{
             "name": "blocked",
             "description": "An agent whose MCP runtime never becomes ready",
-            "model": "anthropic:claude-sonnet-4-5",
+            "model": "anthropic:claude-sonnet-4-6",
             "agentInvocable": true,
             "prompts": [{"type": "text", "text": "Wait."}],
             "mcps": [{
@@ -520,7 +520,7 @@ fn runtime_registry(project_root: &Path, provider_url: &str) -> TestResult<Agent
   "agents": [{
     "name": "runtime-explorer",
     "description": "Runtime supplied explorer",
-    "model": "anthropic:claude-sonnet-4-5",
+    "model": "anthropic:claude-sonnet-4-6",
     "agentInvocable": true,
     "prompts": [{"type":"text","text":"Use runtime settings."}]
   }]

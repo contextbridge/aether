@@ -63,7 +63,7 @@ yourself in a `finally` block.
 | Option            | Notes                                                                                                                         |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `agent`           | Mode name from `.aether/settings.json` (e.g. `planner`).                                                                      |
-| `model`           | Direct model id (e.g. `anthropic:claude-sonnet-4-5`).                                                                         |
+| `model`           | Direct model id (e.g. `anthropic:claude-sonnet-4-6`).                                                                         |
 | `reasoningEffort` | `"default"`, `"disabled"`, `"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` (model-dependent).                  |
 | `settings`        | Inline Aether settings object using the `.aether/settings.json` shape. SDK-hosted tools live here under `mcps`.               |
 | `settingsFile`    | Path to an alternate settings JSON file.                                                                                      |
@@ -248,14 +248,14 @@ await using session = await AetherSession.start({
       {
         name: "planner",
         description: "Planner",
-        model: "anthropic:claude-sonnet-4-5",
+        model: "anthropic:claude-sonnet-4-6",
         userInvocable: true,
         mcps: [planner.spec],
       },
       {
         name: "reviewer",
         description: "Reviewer",
-        model: "anthropic:claude-sonnet-4-5",
+        model: "anthropic:claude-sonnet-4-6",
         userInvocable: true,
         mcps: [reviewer.spec],
       },
