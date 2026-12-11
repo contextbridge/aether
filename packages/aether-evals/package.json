@@ -1,6 +1,6 @@
 {
   "name": "@aether-agent/evals",
-  "version": "0.5.13",
+  "version": "0.5.14",
   "description": "Evaluation harness for the Aether agent SDK",
   "repository": {
     "type": "git",
