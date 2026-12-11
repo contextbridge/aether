@@ -185,7 +185,7 @@ export const rustLibraryCode = [
   "use llm::providers::generic::{ANTHROPIC, GenericProvider};",
   "",
   "let provider = GenericProvider::from_env(&ANTHROPIC)?",
-  '    .with_model("claude-sonnet-4-5");',
+  '    .with_model("claude-sonnet-4-6");',
   "",
   "let (user_tx, mut agent_rx, handle) = agent(provider)",
   '    .system_prompt(Prompt::text("You are a concise assistant."))',

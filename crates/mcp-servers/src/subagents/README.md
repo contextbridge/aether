@@ -27,7 +27,7 @@ Sub-agents are discovered from `.aether/settings.json`:
     {
       "name": "explore",
       "description": "Explores codebases to answer architecture questions",
-      "model": "anthropic:claude-sonnet-4-5",
+      "model": "anthropic:claude-sonnet-4-6",
       "agentInvocable": true,
       "prompts": [".aether/prompts/explore.md"],
       "mcps": [".aether/mcp/explore.json"],

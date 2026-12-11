@@ -62,7 +62,7 @@ sdk-test:
     pnpm sdk:test
 
 # End-to-end probe: build aether + SDK, then run one prompt through the real binary.
-# Forwards extra args to the script (e.g. `just sdk-e2e -- --model anthropic:claude-sonnet-4-5`).
+# Forwards extra args to the script (e.g. `just sdk-e2e -- --model anthropic:claude-sonnet-4-6`).
 sdk-e2e *ARGS:
     cargo build -p aether-agent-cli
     pnpm sdk:build

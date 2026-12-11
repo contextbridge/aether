@@ -47,7 +47,7 @@ pub const ANTHROPIC: ProviderConfig = ProviderConfig {
     provider: Provider::Anthropic,
     api_base: Some("https://api.anthropic.com"),
     api_base_env: None,
-    default_model: "claude-sonnet-4-5-20250929",
+    default_model: "claude-sonnet-4-6",
     api: Api::Messages,
 };
 
@@ -699,10 +699,10 @@ mod tests {
             ),
             (
                 &ANTHROPIC,
-                "claude-sonnet-4-5-20250929",
+                "claude-sonnet-4-6",
                 "claude-deployment",
-                "anthropic:claude-sonnet-4-5-20250929",
-                "Anthropic (claude-sonnet-4-5-20250929)",
+                "anthropic:claude-sonnet-4-6",
+                "Anthropic (claude-sonnet-4-6)",
                 ProviderAuthMode::Default,
             ),
         ] {
@@ -1229,7 +1229,7 @@ mod tests {
         let body = captured.body;
 
         assert_successful_stream(&responses);
-        assert_eq!(body["model"], "claude-sonnet-4-5-20250929");
+        assert_eq!(body["model"], "claude-sonnet-4-6");
         assert_eq!(body["max_tokens"], 16_384);
         assert_eq!(body["stream"], true);
         assert!(body.get("cache_control").is_none(), "{body}");
@@ -1248,7 +1248,7 @@ mod tests {
             body["tools"],
             json!([{ "name": "search", "description": "Search", "input_schema": { "type": "object" } }])
         );
-        assert_eq!(fixture.provider.display_name(), "Anthropic (claude-sonnet-4-5-20250929)");
+        assert_eq!(fixture.provider.display_name(), "Anthropic (claude-sonnet-4-6)");
     }
 
     #[tokio::test]

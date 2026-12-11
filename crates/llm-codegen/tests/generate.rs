@@ -115,6 +115,16 @@ fn generate_sorts_models_and_filters_aliases_and_non_tool_call() {
 }
 
 #[test]
+fn generate_filters_tilde_prefixed_aliases() {
+    let mut data = Catalog::new();
+    data.models("anthropic", [Model::new("a-model"), Model::new("~deepseek/deepseek-flash-latest:tee")]);
+
+    let output = data.generate().unwrap();
+    assert!(output.rust_source.contains("pub enum AnthropicModel {\n    AModel,\n}"));
+    assert!(!output.rust_source.contains("~deepseek"));
+}
+
+#[test]
 fn generate_extra_source_ids_merges_unique_models_into_provider() {
     let mut data = Catalog::new();
     data.models("zai-coding-plan", [Model::new("extra-model").name("Extra Model").context_window(4000)]);
@@ -215,9 +225,8 @@ fn generate_applies_codex_subscription_context_window_override() {
     let output = Catalog::new().generate().unwrap();
     for &id in CODEX_MODELS {
         let codex_window = match id {
-            "gpt-6.2-sol" | "gpt-6.2-astra" | "gpt-6.1-sol" | "gpt-6.1-terra" | "gpt-6-sol" | "gpt-6-astra" => {
-                "context_window: 500_000"
-            }
+            "gpt-6.3-astra" | "gpt-6.2-sol" | "gpt-6.2-astra" | "gpt-6.1-sol" | "gpt-6.1-terra" | "gpt-6-sol"
+            | "gpt-6-astra" => "context_window: 500_000",
             _ => "context_window: 272_000",
         };
         assert!(catalog_entry(&output, "CodexModel", id).contains(codex_window), "{id}");
@@ -492,6 +501,7 @@ impl Catalog {
 }
 
 const CODEX_MODELS: &[&str] = &[
+    "gpt-6.3-astra",
     "gpt-6.2-sol",
     "gpt-6.2-astra",
     "gpt-6.1-sol",

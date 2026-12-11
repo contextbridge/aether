@@ -4,8 +4,8 @@ This is the primary entry point for creating providers from user-supplied model 
 
 # Format
 
-- **Single provider** -- `"anthropic:claude-sonnet-4-5-20250929"` or `"ollama:llama3.2"`
-- **Multiple providers** -- `"anthropic:claude-sonnet-4-5-20250929,openai:gpt-4o"` creates an [`AlloyedModelProvider`](crate::alloyed::AlloyedModelProvider) that cycles between them.
+- **Single provider** -- `"anthropic:claude-sonnet-4-6"` or `"ollama:llama3.2"`
+- **Multiple providers** -- `"anthropic:claude-sonnet-4-6,openai:gpt-4o"` creates an [`AlloyedModelProvider`](crate::alloyed::AlloyedModelProvider) that cycles between them.
 
 # Built-in providers
 

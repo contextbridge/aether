@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn default_spec_has_expected_fields() {
-        let model: LlmModel = "anthropic:claude-sonnet-4-5".parse().unwrap();
+        let model: LlmModel = "anthropic:claude-sonnet-4-6".parse().unwrap();
         let prompts = vec![Prompt::file(PathBuf::from("/tmp/BASE.md"), PathBuf::from("/tmp"))];
         let spec = AgentSpec::bare(&model, None, prompts.clone());
 

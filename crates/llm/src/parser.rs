@@ -235,7 +235,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_parse_openrouter() {
-        let result = parse("openrouter:google/gemini-2.5-flash").await;
+        let result = parse("openrouter:google/gemini-2.5-flash-lite").await;
         if let Err(e) = result {
             let err = e.to_string();
             assert!(err.contains("API") || err.contains("OPENROUTER"), "Should fail on API key, not parsing");

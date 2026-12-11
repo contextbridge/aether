@@ -174,7 +174,7 @@ describe("AetherSession with a fake ACP agent", () => {
             {
               name: "default",
               description: "Default agent",
-              model: "anthropic:claude-sonnet-4-5",
+              model: "anthropic:claude-sonnet-4-6",
               userInvocable: true,
               prompts: [{ type: "text", text: "Be helpful" }],
             },
@@ -190,7 +190,7 @@ describe("AetherSession with a fake ACP agent", () => {
       AetherSession.start({
         binaryPath: FAKE_AETHER,
         agent: "planner",
-        model: "anthropic:claude-sonnet-4-5",
+        model: "anthropic:claude-sonnet-4-6",
       } as never),
     ).rejects.toMatchObject({ code: "invalid_options" });
   });
@@ -541,14 +541,14 @@ describe("AetherSession with a fake ACP agent", () => {
           {
             name: "planner",
             description: "Planner",
-            model: "anthropic:claude-sonnet-4-5",
+            model: "anthropic:claude-sonnet-4-6",
             userInvocable: true,
             mcps: [planner.spec],
           },
           {
             name: "reviewer",
             description: "Reviewer",
-            model: "anthropic:claude-sonnet-4-5",
+            model: "anthropic:claude-sonnet-4-6",
             userInvocable: true,
             mcps: [reviewer.spec],
           },

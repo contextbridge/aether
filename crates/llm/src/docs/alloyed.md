@@ -24,4 +24,4 @@ fn create_alloyed(providers: Vec<Box<dyn StreamingModelProvider>>) -> AlloyedMod
 ```
 
 Created automatically by [`ModelProviderParser::parse`](crate::parser::ModelProviderParser::parse)
-when given a comma-separated model string like `"anthropic:claude-sonnet-4-5-20250929,openai:gpt-4o"`.
+when given a comma-separated model string like `"anthropic:claude-sonnet-4-6,openai:gpt-4o"`.

@@ -366,7 +366,7 @@ async fn start_observed_paused_turn(harness: &mut AcpTestHarness) -> (SessionId,
     harness.append_stored_session(id.0.as_ref(), "2026-05-01T00:00:00Z");
     harness
         .session(id.clone(), provider)
-        .model("anthropic:claude-sonnet-4-5")
+        .model("anthropic:claude-sonnet-4-6")
         .observer(TurnCompletion(Some(completed)))
         .insert()
         .await;

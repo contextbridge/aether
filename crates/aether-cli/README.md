@@ -68,7 +68,7 @@ If neither user settings nor project settings exist, the binary launches user-le
 ### Headless
 
 ```bash
-aether headless -m anthropic:claude-sonnet-4-5-20250929 "Refactor auth module"
+aether headless -m anthropic:claude-sonnet-4-6 "Refactor auth module"
 ```
 
 Useful flags: `-a/--agent` (named agent from settings), `-C/--cwd`, `--system-prompt`, `--output text|json`, `--events tool_call,tool_result,...`, `--mcp-config <path>`, `--settings-file <path>` / `--settings-json <json>`. Pass the prompt as positional args, or pipe it on stdin.
@@ -76,7 +76,7 @@ Useful flags: `-a/--agent` (named agent from settings), `-C/--cwd`, `--system-pr
 ### ACP server
 
 ```bash
-aether acp --model anthropic:claude-sonnet-4-5-20250929 --mcp-config mcp.json
+aether acp --model anthropic:claude-sonnet-4-6 --mcp-config mcp.json
 ```
 
 Flags: `--agent <name>` (mutually exclusive with `--model`), `--reasoning-effort low|medium|high|xhigh`, `--log-dir <path>`, plus the same `--settings-file` / `--settings-json` options.
@@ -87,7 +87,7 @@ Aether supports multiple LLM providers using a `provider:model` string format:
 
 | Provider | Example | Env var required |
 |----------|---------|-----------------|
-| Anthropic | `anthropic:claude-sonnet-4-5-20250929` | `ANTHROPIC_API_KEY` |
+| Anthropic | `anthropic:claude-sonnet-4-6` | `ANTHROPIC_API_KEY` |
 | `OpenRouter` | `openrouter:moonshotai/kimi-k2-thinking` | `OPENROUTER_API_KEY` |
 | Xiaomi | `xiaomi:mimo-v2.6-pro` | `XIAOMI_API_KEY` |
 | ZAI | `zai:GLM-4.6` | `ZAI_API_KEY` |
@@ -201,7 +201,7 @@ Define agents with specific model, prompts, and tool configurations:
     {
       "name": "planner",
       "description": "Planner optimized for decomposition and sequencing",
-      "model": "anthropic:claude-sonnet-4-5",
+      "model": "anthropic:claude-sonnet-4-6",
       "reasoningEffort": "high",
       "userInvocable": true,
       "agentInvocable": true
@@ -209,7 +209,7 @@ Define agents with specific model, prompts, and tool configurations:
     {
       "name": "researcher",
       "description": "Read-only research agent",
-      "model": "anthropic:claude-sonnet-4-5",
+      "model": "anthropic:claude-sonnet-4-6",
       "userInvocable": false,
       "agentInvocable": true,
       "prompts": [".aether/prompts/researcher.md"],

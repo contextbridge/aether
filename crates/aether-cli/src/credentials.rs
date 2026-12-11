@@ -32,7 +32,7 @@ mod tests {
         let config = credentials_config_from_json(
             r#"{
                 "credentialsStore": { "type": "memory" },
-                "agents": [{"name":"a","description":"a","model":"anthropic:claude-sonnet-4-5","userInvocable":true}]
+                "agents": [{"name":"a","description":"a","model":"anthropic:claude-sonnet-4-6","userInvocable":true}]
             }"#,
         );
 
@@ -45,7 +45,7 @@ mod tests {
         let config = credentials_config_from_json(
             r#"{
                 "credentialsStore": { "type": "encryptedFile", "passwordEnv": "AETHER_DEFINITELY_UNSET_VAR_98765" },
-                "agents": [{"name":"a","description":"a","model":"anthropic:claude-sonnet-4-5","userInvocable":true}]
+                "agents": [{"name":"a","description":"a","model":"anthropic:claude-sonnet-4-6","userInvocable":true}]
             }"#,
         );
 

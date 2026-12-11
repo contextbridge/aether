@@ -38,7 +38,7 @@ Paths in user settings resolve from the **Aether home** directory (`$HOME/.aethe
     {
       "name": "Planner",
       "description": "Plans work across any workspace",
-      "model": "anthropic:claude-sonnet-4-5-20250929",
+      "model": "anthropic:claude-sonnet-4-6",
       "userInvocable": true,
       "prompts": ["planner/SYSTEM.md"],
       "mcps": ["mcp.json"]
@@ -76,7 +76,7 @@ Plain relative paths in project settings resolve from the **workspace root** (th
     {
       "name": "Build",
       "description": "Builds features",
-      "model": "anthropic:claude-sonnet-4-5-20250929",
+      "model": "anthropic:claude-sonnet-4-6",
       "userInvocable": true,
       "prompts": ["AGENTS.md"],
       "mcps": [".aether/mcp.json"]
@@ -183,7 +183,7 @@ Define a general-purpose agent in user settings and let projects extend it:
     {
       "name": "Build",
       "description": "Builds features and fixes bugs",
-      "model": "anthropic:claude-sonnet-4-5-20250929",
+      "model": "anthropic:claude-sonnet-4-6",
       "reasoningEffort": "high",
       "userInvocable": true,
       "prompts": [
@@ -217,7 +217,7 @@ Commit `.aether/settings.json` and `.aether/mcp.json` to version control so ever
     {
       "name": "Build",
       "description": "Builds features for this project",
-      "model": "anthropic:claude-sonnet-4-5-20250929",
+      "model": "anthropic:claude-sonnet-4-6",
       "userInvocable": true,
       "prompts": [".aether/BUILD.md", "AGENTS.md"],
       "mcps": [".aether/mcp.json"]

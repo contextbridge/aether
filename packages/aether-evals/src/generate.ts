@@ -11,7 +11,7 @@ export type { ReasoningEffort } from "@aether-agent/sdk";
 
 export interface GenerateOptions {
   /**
-   * Model to call, as `provider:model` (e.g. `anthropic:claude-sonnet-4-5`). Defaults to the
+   * Model to call, as `provider:model` (e.g. `anthropic:claude-sonnet-4-6`). Defaults to the
    * `AETHER_LLM_MODEL` environment variable.
    */
   model?: string;
@@ -59,11 +59,11 @@ export interface GenerateResult {
  * @example
  * ```ts
  * const { text } = await generate("Summarize this diff in one sentence:\n" + diff, {
- *   model: "anthropic:claude-sonnet-4-5",
+ *   model: "anthropic:claude-sonnet-4-6",
  * });
  *
  * const verdict = await generate("Grade this run as JSON", {
- *   model: "anthropic:claude-sonnet-4-5",
+ *   model: "anthropic:claude-sonnet-4-6",
  *   schema: z.object({ passed: z.boolean(), reason: z.string() }),
  * });
  * ```

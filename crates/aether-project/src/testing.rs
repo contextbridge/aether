@@ -14,7 +14,7 @@ use aether_core::core::Prompt;
 pub use utils::testing::TestWorkspace;
 
 /// The model id every shared agent fixture resolves to.
-pub const DEFAULT_MODEL: &str = "anthropic:claude-sonnet-4-5";
+pub const DEFAULT_MODEL: &str = "anthropic:claude-sonnet-4-6";
 
 pub fn mcp_json(server: &str) -> String {
     json!({ "servers": { server: { "command": format!("{server}-server") } } }).to_string()

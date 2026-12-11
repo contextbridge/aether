@@ -98,7 +98,7 @@ pub struct HeadlessArgs {
     #[arg(short = 'a', long = "agent")]
     pub agent: Option<String>,
 
-    /// Model for ad-hoc runs (e.g. "anthropic:claude-sonnet-4-5"). Mutually exclusive with --agent.
+    /// Model for ad-hoc runs (e.g. "anthropic:claude-sonnet-4-6"). Mutually exclusive with --agent.
     #[arg(short, long)]
     pub model: Option<String>,
 

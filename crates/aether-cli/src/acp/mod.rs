@@ -52,7 +52,7 @@ pub struct AcpArgs {
     #[clap(long, conflicts_with_all = ["model", "reasoning_effort"])]
     pub agent: Option<String>,
 
-    /// Initial model id (e.g. `anthropic:claude-sonnet-4-5`) for new sessions.
+    /// Initial model id (e.g. `anthropic:claude-sonnet-4-6`) for new sessions.
     /// Mutually exclusive with `--agent`.
     #[clap(long, conflicts_with = "agent")]
     pub model: Option<String>,
@@ -230,12 +230,12 @@ mod tests {
     #[test]
     fn selection_flags_conflict_or_require_each_other() {
         use clap::error::ErrorKind::{ArgumentConflict, MissingRequiredArgument};
-        let options_json = r#"{"model":"anthropic:claude-sonnet-4-5"}"#;
+        let options_json = r#"{"model":"anthropic:claude-sonnet-4-6"}"#;
         let cases = [
-            (vec!["--agent", "planner", "--model", "anthropic:claude-sonnet-4-5"], ArgumentConflict),
+            (vec!["--agent", "planner", "--model", "anthropic:claude-sonnet-4-6"], ArgumentConflict),
             (vec!["--agent", "planner", "--reasoning-effort", "high"], ArgumentConflict),
             (vec!["--reasoning-effort", "high"], MissingRequiredArgument),
-            (vec!["--options-json", options_json, "--model", "anthropic:claude-sonnet-4-5"], ArgumentConflict),
+            (vec!["--options-json", options_json, "--model", "anthropic:claude-sonnet-4-6"], ArgumentConflict),
         ];
         for (args, expected) in cases {
             let err = TestCli::try_parse_from(std::iter::once("test").chain(args.clone())).unwrap_err();
@@ -243,7 +243,7 @@ mod tests {
         }
 
         let cli =
-            TestCli::try_parse_from(["test", "--model", "anthropic:claude-sonnet-4-5", "--reasoning-effort", "high"])
+            TestCli::try_parse_from(["test", "--model", "anthropic:claude-sonnet-4-6", "--reasoning-effort", "high"])
                 .expect("reasoning effort can configure an explicit model session");
         assert_eq!(cli.args.reasoning_effort, Some(ReasoningEffort::High));
     }
@@ -253,7 +253,7 @@ mod tests {
         let cli = TestCli::try_parse_from([
             "test",
             "--options-json",
-            r#"{"logDir":"/tmp/custom-aether-logs","settings":{"agents":[]},"model":"anthropic:claude-sonnet-4-5","reasoningEffort":"high","providers":{"bedrock":{"url":"http://127.0.0.1:8787","auth":"none"}}}"#,
+            r#"{"logDir":"/tmp/custom-aether-logs","settings":{"agents":[]},"model":"anthropic:claude-sonnet-4-6","reasoningEffort":"high","providers":{"bedrock":{"url":"http://127.0.0.1:8787","auth":"none"}}}"#,
         ])
         .unwrap();
 
@@ -263,7 +263,7 @@ mod tests {
         assert_eq!(
             config.initial_selection,
             InitialSessionSelection::Model {
-                model: "anthropic:claude-sonnet-4-5".to_string(),
+                model: "anthropic:claude-sonnet-4-6".to_string(),
                 reasoning_effort: Some(ReasoningEffort::High),
             }
         );

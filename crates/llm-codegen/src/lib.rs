@@ -374,6 +374,7 @@ impl ExplicitModel {
 }
 
 const CODEX_SUBSCRIPTION_MODELS: &[ExplicitModel] = &[
+    ExplicitModel::new("gpt-6.3-astra", 500_000),
     ExplicitModel::new("gpt-6.2-sol", 500_000),
     ExplicitModel::new("gpt-6.2-astra", 500_000),
     ExplicitModel::new("gpt-6.1-sol", 500_000),
@@ -604,9 +605,10 @@ fn reasoning_levels(
     Ok(ReasoningEffort::selectable_levels().iter().copied().filter(|level| levels.contains(level)).collect())
 }
 
-/// Returns true for "latest" alias IDs that just point to another model
+/// Returns true for alias IDs that just point to another model, either "latest" IDs or models.dev's
+/// `~`-prefixed aliases (e.g. `~deepseek/deepseek-flash-latest:tee`)
 fn is_alias(id: &str) -> bool {
-    id.ends_with("-latest")
+    id.starts_with('~') || id.ends_with("-latest")
 }
 
 /// Convert a model ID like "claude-sonnet-4-5-20250929" into a `PascalCase` variant name.

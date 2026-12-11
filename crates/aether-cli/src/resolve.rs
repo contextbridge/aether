@@ -4,7 +4,7 @@ use llm::{ProviderConnectionOverrides, ReasoningEffort};
 use std::path::Path;
 use thiserror::Error;
 
-const FALLBACK_MODEL: &str = "anthropic:claude-sonnet-4-5";
+const FALLBACK_MODEL: &str = "anthropic:claude-sonnet-4-6";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) enum InitialSessionSelection {

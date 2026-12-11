@@ -247,7 +247,7 @@ The `mcps` array in user or project settings can reference files, inline configs
     {
       "name": "Build",
       "description": "Builds features",
-      "model": "anthropic:claude-sonnet-4-5-20250929",
+      "model": "anthropic:claude-sonnet-4-6",
       "userInvocable": true,
       "prompts": [".aether/BUILD.md"]
     }
@@ -275,7 +275,7 @@ MCP file paths use resource path resolution:
     {
       "name": "Build",
       "description": "Reusable coding agent",
-      "model": "anthropic:claude-sonnet-4-5-20250929",
+      "model": "anthropic:claude-sonnet-4-6",
       "userInvocable": true,
       "prompts": ["BUILD.md"],
       "mcps": [
@@ -431,7 +431,7 @@ MCP servers can attach tool annotations and you can filter tools based on those:
     {
       "name": "Planner",
       "description": "Can inspect code and write plan files",
-      "model": "anthropic:claude-sonnet-4-5-20250929",
+      "model": "anthropic:claude-sonnet-4-6",
       "userInvocable": true,
       "mcps": [".aether/mcp.json"],
       "tools": {
@@ -456,7 +456,7 @@ MCP servers can attach tool annotations and you can filter tools based on those:
     {
       "name": "NoShell",
       "description": "Can use coding tools except shell execution",
-      "model": "anthropic:claude-sonnet-4-5-20250929",
+      "model": "anthropic:claude-sonnet-4-6",
       "userInvocable": true,
       "prompts": [".aether/NOSHELL.md"],
       "mcps": [".aether/mcp.json"],
@@ -477,7 +477,7 @@ MCP servers can attach tool annotations and you can filter tools based on those:
     {
       "name": "SafeOps",
       "description": "Allows everything except tools annotated as destructive",
-      "model": "anthropic:claude-sonnet-4-5-20250929",
+      "model": "anthropic:claude-sonnet-4-6",
       "userInvocable": true,
       "mcps": [".aether/mcp.json"],
       "tools": {

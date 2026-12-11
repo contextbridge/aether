@@ -322,7 +322,7 @@ fn parse_available_model(model: &str, available: &[LlmModel]) -> Result<LlmModel
 mod tests {
     use super::*;
 
-    const SONNET: &str = "anthropic:claude-sonnet-4-5";
+    const SONNET: &str = "anthropic:claude-sonnet-4-6";
     const DEEPSEEK: &str = "deepseek:deepseek-v4-flash";
     const BEDROCK_ARN_AS_MODEL_REJECTED: &str =
         "bedrock:arn:aws:bedrock:us-west-2:000000000000:application-inference-profile/000000000000";

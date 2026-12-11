@@ -12,7 +12,7 @@ A minimal project with a single user-invocable agent:
     {
       "name": "Build",
       "description": "Builds features and fixes bugs",
-      "model": "anthropic:claude-sonnet-4-5-20250929",
+      "model": "anthropic:claude-sonnet-4-6",
       "userInvocable": true
     }
   ]
@@ -33,7 +33,7 @@ A fuller setup with shared prompts, an MCP source, and a provider override:
     {
       "name": "Build",
       "description": "Builds features and fixes bugs",
-      "model": "anthropic:claude-sonnet-4-5-20250929",
+      "model": "anthropic:claude-sonnet-4-6",
       "reasoningEffort": "high",
       "userInvocable": true,
       "prompts": [".aether/BUILD.md", "AGENTS.md"]
@@ -54,7 +54,7 @@ An encrypted file credential store using a passphrase from the environment:
     {
       "name": "Build",
       "description": "Builds features and fixes bugs",
-      "model": "anthropic:claude-sonnet-4-5-20250929",
+      "model": "anthropic:claude-sonnet-4-6",
       "userInvocable": true
     }
   ]
@@ -90,7 +90,7 @@ flag is explicitly set to `true`.
     {
       "name": "Build",
       "description": "Builds features and fixes bugs",
-      "model": "anthropic:claude-sonnet-4-5-20250929",
+      "model": "anthropic:claude-sonnet-4-6",
       "userInvocable": true
     }
   ]

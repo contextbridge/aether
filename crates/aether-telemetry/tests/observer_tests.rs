@@ -50,7 +50,7 @@ async fn spans_form_a_turn_rooted_hierarchy() -> Result<(), Box<dyn Error>> {
     }
     let turn = spans.named("invoke_agent");
     let tool = spans.named("execute_tool test__add_numbers");
-    let chats = spans.prefixed("chat claude-sonnet-4-5");
+    let chats = spans.prefixed("chat claude-sonnet-4-6");
     assert_eq!(chats.len(), 2, "one span per chat call: {:?}", spans.names());
 
     let turn_id = turn.span_context.span_id();
@@ -64,7 +64,7 @@ async fn spans_form_a_turn_rooted_hierarchy() -> Result<(), Box<dyn Error>> {
         assert_eq!(chat.span_context.trace_id(), trace_id, "one trace per turn");
         assert_eq!(chat.status, Status::Ok);
         chat.assert_attr("gen_ai.provider.name", "anthropic");
-        chat.assert_attr("gen_ai.request.model", "claude-sonnet-4-5");
+        chat.assert_attr("gen_ai.request.model", "claude-sonnet-4-6");
         chat.assert_attr("aether.llm.attempt", 0);
     }
     chats[0].assert_attr("gen_ai.usage.input_tokens", 100);
@@ -124,7 +124,7 @@ async fn content_flags_gate_each_gen_ai_attribute() -> Result<(), Box<dyn Error>
         GEN_AI_OUTPUT_MESSAGES,
         r#"[{"parts":[{"content":"hello The sum is 8","type":"text"}],"role":"assistant"}]"#,
     );
-    let chat = spans.named("chat claude-sonnet-4-5");
+    let chat = spans.named("chat claude-sonnet-4-6");
     chat.assert_attr(GEN_AI_INPUT_MESSAGES, input_messages);
     chat.assert_attr(AETHER_INPUT_MESSAGES_SHA256, input_sha256);
     chat.assert_attr(
@@ -402,7 +402,7 @@ async fn dropping_the_observer_ends_open_spans_as_cancelled() -> Result<(), Box<
 
     harness.drop_observer();
     let spans = harness.spans();
-    let chat = spans.named("chat claude-sonnet-4-5");
+    let chat = spans.named("chat claude-sonnet-4-6");
     chat.assert_error_type("cancelled");
     let turn = spans.named("invoke_agent");
     turn.assert_error_type("cancelled");
@@ -455,7 +455,7 @@ async fn happy_tool_trace() -> Result<AgentTrace, Box<dyn Error>> {
         llm_response().text(&["The sum is 8"]).usage(30, 7).build(),
     ];
     Ok(test_agent()
-        .model("anthropic:claude-sonnet-4-5".parse()?)
+        .model("anthropic:claude-sonnet-4-6".parse()?)
         .system_prompt(aether_core::core::Prompt::Text(SYSTEM_PROMPT.to_string()))
         .llm_responses(&responses)
         .user_text("3+5 = ?")
