@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.28](https://github.com/contextbridge/aether/compare/aether-telemetry-v0.3.27...aether-telemetry-v0.3.28) - 2026-12-11
+
+### Added
+
+- *(llm)* update models and add gpt-6.3-astra to codex provider ([#744](https://github.com/contextbridge/aether/pull/744))
+
 ## [0.3.27](https://github.com/contextbridge/aether/compare/aether-telemetry-v0.3.26...aether-telemetry-v0.3.27) - 2026-12-11
 
 ### Other

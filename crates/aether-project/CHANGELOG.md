@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.6.8](https://github.com/contextbridge/aether/compare/aether-project-v0.6.7...aether-project-v0.6.8) - 2026-12-11
+
+### Added
+
+- *(llm)* update models and add gpt-6.3-astra to codex provider ([#744](https://github.com/contextbridge/aether/pull/744))
+
 ## [0.6.7](https://github.com/contextbridge/aether/compare/aether-project-v0.6.6...aether-project-v0.6.7) - 2026-12-11
 
 ### Other

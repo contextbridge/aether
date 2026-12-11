@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.4](https://github.com/contextbridge/aether/compare/aether-llm-codegen-v0.3.3...aether-llm-codegen-v0.3.4) - 2026-12-11
+
+### Added
+
+- *(llm)* update models and add gpt-6.3-astra to codex provider ([#744](https://github.com/contextbridge/aether/pull/744))
+
 ## [0.3.3](https://github.com/contextbridge/aether/compare/aether-llm-codegen-v0.3.2...aether-llm-codegen-v0.3.3) - 2026-12-05
 
 ### Other

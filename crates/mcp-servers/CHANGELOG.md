@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.8](https://github.com/contextbridge/aether/compare/aether-mcp-servers-v0.9.7...aether-mcp-servers-v0.9.8) - 2026-12-11
+
+### Added
+
+- *(llm)* update models and add gpt-6.3-astra to codex provider ([#744](https://github.com/contextbridge/aether/pull/744))
+
 ## [0.9.7](https://github.com/contextbridge/aether/compare/aether-mcp-servers-v0.9.6...aether-mcp-servers-v0.9.7) - 2026-12-11
 
 ### Other
