@@ -241,6 +241,7 @@ fn map_tool_call_to_notification(request: &ToolCallRequest, kind: Option<&ToolKi
 
 fn map_tool_result_to_notification(result: &ToolCallResult, result_meta: Option<&ToolResultMeta>) -> SessionUpdate {
     let mut content = vec![ToolCallContent::from(result.result.clone())];
+    content.extend(result.media.iter().map(map_user_content_block).map(ToolCallContent::from));
 
     if let Some(rm) = result_meta
         && let Some(fd) = &rm.file_diff
@@ -655,15 +656,33 @@ mod tests {
     }
 
     fn result_event(result_meta: Option<ToolResultMeta>) -> AgentEvent {
+        image_result_event(Vec::new(), result_meta)
+    }
+
+    fn image_result_event(media: Vec<llm::ContentBlock>, result_meta: Option<ToolResultMeta>) -> AgentEvent {
         AgentEvent::Tool(ToolEvent::Result {
             result: ToolCallResult {
                 id: "tool".into(),
                 name: "coding__read_file".into(),
                 arguments: "{}".into(),
                 result: "done".into(),
+                media,
             },
             result_meta,
         })
+    }
+
+    #[test]
+    fn images_a_tool_returned_are_shown_with_its_result() {
+        let tool = mapped_tool(&image_result_event(vec![llm::ContentBlock::image("aW1n", "image/png")], None));
+
+        assert_eq!(
+            serde_json::to_value(&tool).unwrap()["content"],
+            serde_json::json!([
+                { "type": "content", "content": { "type": "text", "text": "done" } },
+                { "type": "content", "content": { "type": "image", "data": "aW1n", "mimeType": "image/png" } }
+            ])
+        );
     }
 
     fn map_agent_event_to_session_notification(event: &AgentEvent) -> Option<SessionUpdate> {
