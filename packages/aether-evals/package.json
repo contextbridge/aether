@@ -26,7 +26,7 @@
   },
   "dependencies": {
     "@aether-agent/sdk": "workspace:^",
-    "testcontainers": "^12.2.1",
+    "testcontainers": "^12.2.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
