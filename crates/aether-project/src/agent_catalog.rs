@@ -217,6 +217,7 @@ fn resolve_agent_entry(
     }
     let mcp_sources = if entry.mcps.is_empty() { &defaults.mcps } else { &entry.mcps };
     let mcp = load_mcp_config(project_root, mcp_sources)?;
+    crate::aether_settings::validate_gateway_origins(&defaults.providers, &entry.providers)?;
     let mut provider_connections = defaults.providers.clone();
     provider_connections.merge(entry.providers);
 
