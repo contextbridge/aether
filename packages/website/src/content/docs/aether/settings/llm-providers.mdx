@@ -23,6 +23,50 @@ LLM models are specified in settings via a string with format `provider:model-id
 | Single model | `zai:glm-5.1`                | Use one provider/model pair.                            |
 | Alloy        | `zai:glm-5.1,openai:gpt-5.5` | Round-robin between model specs each conversation turn. |
 
+## Custom endpoints
+
+Run `aether settings init --user` and choose **Custom** to configure a gateway or local server. Choose the protocol the server exposes, not the vendor that trained the model. Enter its base URL and the model ID exactly as the server accepts it. The wizard shows the resulting request URL and does not contact the server.
+
+| Provider | Appended path | Header |
+| --- | --- | --- |
+| `openai-compatible` | `/chat/completions` | `Authorization: Bearer …` |
+| `anthropic-compatible` | `/v1/messages` | `x-api-key` |
+
+```bash
+aether settings init --user --preset minimal \
+  --provider openai-compatible --url https://gateway.example.com/v1 \
+  --model vendor/model-name --context-window 128000
+```
+
+For Anthropic Messages, omit the final `/v1` from the base URL:
+
+```bash
+aether settings init --project --preset batteries-included \
+  --provider anthropic-compatible --url https://gateway.example.com \
+  --model vendor/model-name --context-window 200000
+```
+
+Both presets use your model for every generated agent. To switch models per agent, edit the part after the provider prefix in `model`. For example, these settings use a single unauthenticated local gateway:
+
+```json title=".aether/settings.json"
+{
+  "providers": {
+    "openai-compatible": { "url": "http://localhost:8000/v1", "auth": "none" }
+  },
+  "prompts": [{ "type": "text", "text": "Help with software development." }],
+  "agents": [
+    { "name": "Build", "description": "Implement changes", "model": "openai-compatible:vendor/code", "contextWindow": 64000, "userInvocable": true },
+    { "name": "Plan", "description": "Plan changes", "model": "openai-compatible:vendor/plan", "contextWindow": 128000, "userInvocable": true }
+  ]
+}
+```
+
+Custom models are not checked against the built-in catalog. Commas separate models and cannot appear in a single model ID. Set `contextWindow` for automatic context-based compaction. Without catalog pricing, estimated cost is unknown.
+
+For authenticated gateways, put `apiKey` alongside `url` in your **user settings**, for example `"openai-compatible": { "url": "https://gateway.example.com/v1", "apiKey": "your-gateway-key" }` under `providers`. Keys are stored in plain text. Keep them out of shared project files and version control.
+
+Neither protocol reads official provider keys. Use HTTPS for remote servers. Project and agent overrides cannot change the origin of a configured gateway. For unauthenticated servers, pass `--auth none` during setup or set `"auth": "none"` to send no credentials.
+
 ## Supported Providers
 
 ### Anthropic
@@ -253,6 +297,7 @@ The top-level `providers` object (or per-agent `providers`) overrides how Aether
 | Field                 | Description                                                                 |
 | --------------------- | --------------------------------------------------------------------------- |
 | `url`                 | Base URL for API requests. Used by OpenAI-compatible, Foundry, and local providers. |
+| `apiKey`              | Gateway API key for `openai-compatible` or `anthropic-compatible`. |
 | `auth`                | Authentication mode: `default` (provider default) or `none` (skip auth). Use `none` only behind a trusted proxy that injects credentials. |
 | `requestModel`        | Overrides the model id sent in requests without changing the catalog identity used for capabilities, context window, and display. |
 | `inferenceProfileArn` | Bedrock application inference profile ARN to route requests through.       |
