@@ -6,7 +6,7 @@ use aether_project::AgentCatalog;
 use aether_sessions::model::{SessionEvent, SessionMeta, last_agent_from_events};
 use agent_client_protocol::v2::schema::{self as acp, NewSessionRequest, ResumeSessionRequest, SessionId};
 use agent_client_protocol::{Client, ConnectionTo, Error};
-use llm::catalog::{LlmModel, get_local_models};
+use llm::catalog::{LlmModel, ModelSpec, get_local_models};
 use llm::types::IsoString;
 use llm::{ProviderConnectionOverrides, ReasoningEffort};
 use mcp_utils::model::ElicitationCapability;
@@ -246,10 +246,18 @@ impl SessionFactory {
             })?
             .with_provider_connections(self.config.provider_connections.clone());
 
-        let available = self.available_models().await;
+        let mut available = self.available_models().await.to_vec();
+        for agent in catalog.user_invocable() {
+            let spec = agent.model.parse::<ModelSpec>().map_err(|_| Error::invalid_params())?;
+            for model in spec.models() {
+                if model.provider_enum().is_compatible() && !available.contains(model) {
+                    available.push(model.clone());
+                }
+            }
+        }
         let modes = Modes::from_specs(catalog.all(), &available);
 
-        Ok(SessionModeCatalog { specs: SessionAgents::new(catalog), modes, available })
+        Ok(SessionModeCatalog { specs: SessionAgents::new(catalog), modes, available: available.into() })
     }
 }
 
