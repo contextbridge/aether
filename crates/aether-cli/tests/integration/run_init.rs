@@ -1,9 +1,11 @@
-use aether_cli::init::{HarnessIntegration, InitError, InitOutcome, InitTarget, OverwriteMode, Preset, apply_init};
+use aether_cli::init::{HarnessIntegration, InitError, InitOutcome, InitTarget, Preset, Wizard, apply_init};
+use aether_cli::settings::SettingsInitArgs;
 use aether_core::core::Prompt;
 use aether_core::mcp::{McpConfig, McpServerConfig, ToolMatcher, mcp};
 use aether_project::{AetherSettings, AgentCatalog, McpSourceSpec, PromptSource};
+use crossterm::event::KeyCode;
 use llm::catalog::Provider;
-use llm::{LlmModel, ReasoningEffort};
+use llm::{LlmModel, ProviderAuthMode, ReasoningEffort};
 use mcp_servers::McpBuilderExt;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -103,67 +105,30 @@ fn writes_project_batteries_preset_for_anthropic() {
 
 #[test]
 fn batteries_included_harness_configurations() {
-    for case in &harness_cases() {
+    use HarnessIntegration::{Agents, Claude};
+    for harnesses in [vec![], vec![Claude], vec![Agents], vec![Claude, Agents]] {
         let dir = tempfile::tempdir().unwrap();
-        apply(InitTarget::project(dir.path()), Provider::Anthropic, Preset::BatteriesIncluded, &case.harnesses)
-            .unwrap_or_else(|e| panic!("{}: apply_init failed: {e}", case.name));
-
+        apply(InitTarget::project(dir.path()), Provider::Anthropic, Preset::BatteriesIncluded, &harnesses).unwrap();
         let settings = load(&dir.path().join(".aether/settings.json"));
-
-        assert_eq!(settings.prompts.len(), case.expected_prompt_paths.len(), "{}: prompt count mismatch", case.name);
-        for (i, expected) in case.expected_prompt_paths.iter().enumerate() {
-            assert_eq!(settings.prompts[i].path(), Some(*expected), "{}: prompt[{i}] path mismatch", case.name);
+        let servers = inline_servers(&settings.agents[0].mcps[0]);
+        let mut prompts = vec![".aether/SYSTEM.md"];
+        let mut skills = vec!["--dir", "${AETHER_HOME}/skills"];
+        let mut rules = vec![];
+        if harnesses.contains(&Claude) {
+            prompts.push("${WORKSPACE}/CLAUDE.md");
+            skills.extend(["--dir", "${HOME}/.claude/skills", "--dir", "${WORKSPACE}/.claude/skills"]);
+            rules.extend(["--rules-dir", "${HOME}/.claude/rules", "--rules-dir", "${WORKSPACE}/.claude/rules"]);
         }
-
-        let plan = &settings.agents[0];
-        let servers = inline_servers(&plan.mcps[0]);
-
-        if !case.skills_fragments.is_empty() {
-            let args = inline_args(servers, "skills");
-            assert_contains_all(&args, &case.skills_fragments, &format!("{}: skills args", case.name));
+        if harnesses.contains(&Agents) {
+            prompts.push("${WORKSPACE}/AGENTS.md");
+            skills.extend(["--dir", "${HOME}/.agents/skills", "--dir", "${WORKSPACE}/.agents/skills"]);
+            rules.extend(["--rules-dir", "${HOME}/.agents/rules", "--rules-dir", "${WORKSPACE}/.agents/rules"]);
         }
-
-        if !case.rules_fragments.is_empty() {
-            let args = inline_args(servers, "coding");
-            assert_contains_all(&args, &case.rules_fragments, &format!("{}: rules args", case.name));
-        }
-
-        for fragment in &case.excluded_fragments {
-            let skills = inline_args(servers, "skills");
-            let coding = inline_args(servers, "coding");
-            assert_does_not_contain(&skills, fragment, &format!("{}: skills should exclude", case.name));
-            assert_does_not_contain(&coding, fragment, &format!("{}: rules should exclude", case.name));
-        }
+        skills.extend(["--dir", "${WORKSPACE}/.aether/skills"]);
+        assert_eq!(settings.prompts.iter().map(|p| p.path().unwrap()).collect::<Vec<_>>(), prompts);
+        assert_eq!(inline_args(servers, "skills"), skills);
+        assert_eq!(inline_args(servers, "coding"), rules);
     }
-}
-
-#[test]
-fn batteries_included_harness_skills_dirs_are_ordered_before_project_skills() {
-    let dir = tempfile::tempdir().unwrap();
-    apply(
-        InitTarget::project(dir.path()),
-        Provider::Anthropic,
-        Preset::BatteriesIncluded,
-        &[HarnessIntegration::Agents],
-    )
-    .expect("apply_init");
-
-    let settings = load(&dir.path().join(".aether/settings.json"));
-    let plan = &settings.agents[0];
-    let servers = inline_servers(&plan.mcps[0]);
-    let skills_args = inline_args(servers, "skills");
-
-    let aether_home_pos = skills_args.iter().position(|a| a == "${AETHER_HOME}/skills").unwrap();
-    let home_agents_pos = skills_args.iter().position(|a| a == "${HOME}/.agents/skills").unwrap();
-    let workspace_agents_pos = skills_args.iter().position(|a| a == "${WORKSPACE}/.agents/skills").unwrap();
-    let project_skills_pos = skills_args.iter().position(|a| a == "${WORKSPACE}/.aether/skills").unwrap();
-
-    assert!(aether_home_pos < home_agents_pos, "AETHER_HOME skills should come before harness user skills");
-    assert!(home_agents_pos < workspace_agents_pos, "harness user skills should come before harness project skills");
-    assert!(
-        workspace_agents_pos < project_skills_pos,
-        "harness project skills should come before native project skills"
-    );
 }
 
 #[test]
@@ -196,14 +161,13 @@ fn force_overwrites_selected_target_only() {
     std::fs::create_dir_all(dir.path().join(".aether")).unwrap();
     std::fs::write(dir.path().join(".aether/settings.json"), "{}").unwrap();
 
-    let outcome = apply_init(
-        InitTarget::user(dir.path()),
-        Provider::Anthropic,
-        Preset::Minimal,
-        &[],
-        OverwriteMode::OverwriteExisting,
-    )
-    .expect("apply_init");
+    let args = SettingsInitArgs {
+        provider: Some(Provider::Anthropic),
+        preset: Some(Preset::Minimal),
+        force: true,
+        ..Default::default()
+    };
+    let outcome = apply_init(InitTarget::user(dir.path()), args).unwrap();
 
     assert!(matches!(outcome, InitOutcome::Applied { .. }), "{outcome:?}");
     let settings = load(&dir.path().join("settings.json"));
@@ -248,13 +212,144 @@ fn unsupported_provider_returns_error_without_writing_files() {
     assert!(!dir.path().join("SYSTEM.md").exists(), "no SYSTEM.md should be written");
 }
 
+#[test]
+fn curated_presets_only_use_supported_models_and_efforts() {
+    use Provider::{Anthropic, Bedrock, Codex, OpenRouter, Openai, ZAi};
+    for &provider in Provider::ALL {
+        let dir = tempfile::tempdir().unwrap();
+        let result = apply(InitTarget::user(dir.path()), provider, Preset::BatteriesIncluded, &[]);
+        if !matches!(provider, Codex | Openai | Anthropic | Bedrock | ZAi | OpenRouter) {
+            assert!(result.is_err());
+            continue;
+        }
+        result.unwrap();
+        for agent in load(&dir.path().join("settings.json")).agents {
+            let model = agent.model.parse::<LlmModel>().unwrap();
+            assert_eq!(model.provider_enum(), provider);
+            assert!(agent.reasoning_effort.is_none_or(|e| model.reasoning_levels().contains(&e)));
+        }
+    }
+}
+
+#[tokio::test]
+async fn compatible_providers_initialize_both_presets() {
+    for (provider, preset, count) in
+        [("openai-compatible", "minimal", 1), ("anthropic-compatible", "batteries-included", 3)]
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let url = "http://localhost:8080/gateway";
+        let output = custom_init(dir.path(), provider, &["--url", url, "--model", "vendor/model:latest"])
+            .args(["--preset", preset, "--auth", "none", "--context-window", "32000"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(!stdout.contains("API_KEY") && !stdout.contains("apiKey"));
+        let settings = load(&dir.path().join(".aether/settings.json"));
+        let connection = settings.providers.config_for(provider);
+        assert_eq!(connection.base_url.as_deref(), Some(url));
+        assert_eq!(connection.auth_mode, ProviderAuthMode::None);
+        let catalog = AgentCatalog::from_settings(dir.path(), settings).unwrap();
+        assert_eq!(catalog.all().len(), count);
+        let parser = llm::parser::ModelProviderParser::default();
+        for agent in catalog.all() {
+            let (_, identity) = parser.parse(&agent.model, &agent.provider_connections).await.unwrap();
+            assert_eq!(identity.to_string(), agent.model);
+            assert_eq!(agent.model, format!("{provider}:vendor/model:latest"));
+            assert_eq!(agent.context_window, Some(32000));
+            assert_eq!(agent.reasoning_effort, None);
+        }
+    }
+}
+
+#[test]
+fn invalid_custom_setup_fails_before_the_picker_without_writing_files_or_echoing_credentials() {
+    let dir = tempfile::tempdir().unwrap();
+    for (flags, error) in [
+        (&["--url", "https://user:secret@gateway.test", "--model", "id"][..], "base URL"),
+        (&["--url", "file:///tmp", "--model", "id"], "base URL"),
+        (&["--url", "https://gateway.test", "--model", "a,b"], "model ID"),
+        (&["--url", "https://gateway.test", "--model", ""], "model ID"),
+        (&[], "requires --url and --model"),
+    ] {
+        let output = custom_init(dir.path(), "openai-compatible", flags).output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && stderr.contains(error) && !stderr.contains("secret"), "{stderr}");
+        assert!(!dir.path().join(".aether").exists());
+    }
+}
+
+#[test]
+fn authenticated_custom_setup_points_to_json_api_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let flags = ["--url", "https://gateway.test", "--model", "vendor/id", "--preset", "minimal"];
+    let output = custom_init(dir.path(), "anthropic-compatible", &flags)
+        .env("ANTHROPIC_API_KEY", "official-key")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("providers.anthropic-compatible.apiKey"));
+    assert!(!std::fs::read_to_string(dir.path().join(".aether/settings.json")).unwrap().contains("official-key"));
+}
+
+#[test]
+fn picker_separates_key_presence_from_unchecked_providers_and_cancels() {
+    let mut wizard = Wizard(|lines: Vec<ratatui::text::Line<'static>>| {
+        let screen = lines.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
+        let (keys, other) = screen.split_once("Other providers").unwrap();
+        assert!(keys.contains("did not read their values"));
+        assert!(keys.contains("$OPENAI_API_KEY set") && keys.contains("$ANTHROPIC_API_KEY not set"));
+        assert!(other.contains("If you don't want to use an API key"));
+        assert!(other.lines().any(|line| line.contains("AWS Bedrock") && line.contains("Uses default provider chain")));
+        assert!(other.contains("Codex") && other.contains("Custom"));
+        assert!(!other.contains('✓') && !other.contains("ready"));
+        Ok(KeyCode::Esc)
+    });
+    let result = wizard.configure(&mut SettingsInitArgs::default(), |key| match key {
+        "OPENAI_API_KEY" => true,
+        "ANTHROPIC_API_KEY" | "OPENROUTER_API_KEY" | "ZAI_API_KEY" => false,
+        _ => panic!("unexpected credential check: {key}"),
+    });
+    assert!(matches!(result, Err(InitError::Cancelled)));
+}
+
+#[test]
+fn wizard_configures_custom_endpoint_and_selected_harnesses() {
+    let script = "up enter down enter https://gateway.test/ enter vendor/model enter down enter 32000 enter \
+                  down enter space enter";
+    let mut keys = script.split(' ').flat_map(|step| match step {
+        "up" => vec![KeyCode::Up],
+        "down" => vec![KeyCode::Down],
+        "enter" => vec![KeyCode::Enter],
+        "space" => vec![KeyCode::Char(' ')],
+        text => text.chars().map(KeyCode::Char).collect(),
+    });
+    let mut args = SettingsInitArgs::default();
+    let mut wizard = Wizard(|_| Ok(keys.next().expect("unexpected prompt")));
+    let selection = wizard.configure(&mut args, |_| false).unwrap();
+    assert_eq!(selection, (Provider::AnthropicCompatible, Preset::BatteriesIncluded));
+    assert_eq!(args.url.as_deref(), Some("https://gateway.test"));
+    assert_eq!(args.model.as_deref(), Some("vendor/model"));
+    assert_eq!(args.auth, Some(ProviderAuthMode::None));
+    assert_eq!(args.context_window.unwrap().get(), 32000);
+    assert_eq!(args.harnesses, [HarnessIntegration::Agents]);
+}
+
 fn apply(
     target: InitTarget,
     provider: Provider,
     preset: Preset,
     harnesses: &[HarnessIntegration],
 ) -> Result<InitOutcome, InitError> {
-    apply_init(target, provider, preset, harnesses, OverwriteMode::PreserveExisting)
+    apply_init(
+        target,
+        SettingsInitArgs {
+            provider: Some(provider),
+            preset: Some(preset),
+            harnesses: harnesses.to_vec(),
+            ..Default::default()
+        },
+    )
 }
 
 fn load(settings_path: &Path) -> AetherSettings {
@@ -266,11 +361,11 @@ fn agent_provider(agent: &aether_project::AgentConfig) -> Provider {
     agent.model.parse::<LlmModel>().expect("model parses").provider_enum()
 }
 
-fn inline_args(servers: &BTreeMap<String, McpServerConfig>, name: &str) -> Vec<String> {
+fn inline_args<'a>(servers: &'a BTreeMap<String, McpServerConfig>, name: &str) -> &'a [String] {
     let McpServerConfig::InMemory(in_memory) = servers.get(name).unwrap_or_else(|| panic!("{name} server")) else {
         panic!("expected in-memory {name}");
     };
-    in_memory.args.clone()
+    &in_memory.args
 }
 
 fn inline_servers(spec: &McpSourceSpec) -> &BTreeMap<String, McpServerConfig> {
@@ -316,82 +411,8 @@ fn assert_minimal_mcp_and_tools(agent: &aether_project::AgentConfig) {
     assert_eq!(agent.tools.deny.len(), 0);
 }
 
-fn assert_contains_all(args: &[String], expected: &[&str], context: &str) {
-    for expected_item in expected {
-        assert!(
-            args.iter().any(|a| a == expected_item),
-            "{context}: expected args to contain `{expected_item}`, got: {args:?}"
-        );
-    }
-}
-
-fn assert_does_not_contain(args: &[String], fragment: &str, context: &str) {
-    assert!(
-        !args.iter().any(|a| a.contains(fragment)),
-        "{context}: expected args not to contain `{fragment}`, got: {args:?}"
-    );
-}
-
-struct HarnessCase {
-    name: &'static str,
-    harnesses: Vec<HarnessIntegration>,
-    expected_prompt_paths: Vec<&'static str>,
-    skills_fragments: Vec<&'static str>,
-    rules_fragments: Vec<&'static str>,
-    excluded_fragments: Vec<&'static str>,
-}
-
-fn harness_cases() -> Vec<HarnessCase> {
-    vec![
-        HarnessCase {
-            name: "no harnesses",
-            harnesses: vec![],
-            expected_prompt_paths: vec![".aether/SYSTEM.md"],
-            skills_fragments: vec![],
-            rules_fragments: vec![],
-            excluded_fragments: vec![],
-        },
-        HarnessCase {
-            name: "claude only",
-            harnesses: vec![HarnessIntegration::Claude],
-            expected_prompt_paths: vec![".aether/SYSTEM.md", "${WORKSPACE}/CLAUDE.md"],
-            skills_fragments: vec!["--dir", "${HOME}/.claude/skills", "--dir", "${WORKSPACE}/.claude/skills"],
-            rules_fragments: vec!["--rules-dir", "${HOME}/.claude/rules", "--rules-dir", "${WORKSPACE}/.claude/rules"],
-            excluded_fragments: vec![".agents/"],
-        },
-        HarnessCase {
-            name: "agents only",
-            harnesses: vec![HarnessIntegration::Agents],
-            expected_prompt_paths: vec![".aether/SYSTEM.md", "${WORKSPACE}/AGENTS.md"],
-            skills_fragments: vec!["--dir", "${HOME}/.agents/skills", "--dir", "${WORKSPACE}/.agents/skills"],
-            rules_fragments: vec!["--rules-dir", "${HOME}/.agents/rules", "--rules-dir", "${WORKSPACE}/.agents/rules"],
-            excluded_fragments: vec![".claude/"],
-        },
-        HarnessCase {
-            name: "both harnesses",
-            harnesses: vec![HarnessIntegration::Claude, HarnessIntegration::Agents],
-            expected_prompt_paths: vec![".aether/SYSTEM.md", "${WORKSPACE}/CLAUDE.md", "${WORKSPACE}/AGENTS.md"],
-            skills_fragments: vec![
-                "--dir",
-                "${HOME}/.claude/skills",
-                "--dir",
-                "${WORKSPACE}/.claude/skills",
-                "--dir",
-                "${HOME}/.agents/skills",
-                "--dir",
-                "${WORKSPACE}/.agents/skills",
-            ],
-            rules_fragments: vec![
-                "--rules-dir",
-                "${HOME}/.claude/rules",
-                "--rules-dir",
-                "${WORKSPACE}/.claude/rules",
-                "--rules-dir",
-                "${HOME}/.agents/rules",
-                "--rules-dir",
-                "${WORKSPACE}/.agents/rules",
-            ],
-            excluded_fragments: vec![],
-        },
-    ]
+fn custom_init(dir: &Path, provider: &str, flags: &[&str]) -> std::process::Command {
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_aether"));
+    command.current_dir(dir).args(["settings", "init", "--project", "--provider", provider]).args(flags);
+    command
 }

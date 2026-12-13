@@ -1,231 +1,186 @@
-use super::InitError;
-use super::build_settings::{Preset, supported_providers};
-use super::harness::HarnessIntegration;
+use super::{HarnessIntegration, InitError, Preset, SettingsInitArgs, supported_providers};
 use clap::ValueEnum;
-use crossterm::event::{Event, EventStream, KeyCode, KeyEventKind};
-use futures::StreamExt;
-use llm::catalog::Provider;
-use ratatui::DefaultTerminal;
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::Line;
-use ratatui::widgets::Paragraph;
+use crossterm::event::{self, Event, KeyCode, KeyEventKind};
+use llm::catalog::{Provider, parse_gateway_model};
+use llm::{ProviderAuthMode, provider_connection::compatible_url};
+use ratatui::{
+    style::{Color, Stylize},
+    text::Line,
+    widgets::{Paragraph, Wrap},
+};
 use std::io;
 
-pub(super) async fn run_wizard(
-    provider: Option<Provider>,
-    preset: Option<Preset>,
-    harnesses: Vec<HarnessIntegration>,
-) -> Result<Option<(Provider, Preset, Vec<HarnessIntegration>)>, InitError> {
-    if let (Some(provider), Some(preset)) = (provider, preset) {
-        return Ok(Some((provider, preset, harnesses)));
-    }
+pub struct Wizard<T>(pub T);
 
-    let mut terminal = WizardTerminal::enter().map_err(InitError::Terminal)?;
-    let mut events = EventStream::new();
+type Screen = Vec<Line<'static>>;
 
-    let provider_options = supported_providers().map(|provider| (format_provider_title(provider), provider)).collect();
-    let provider = match provider {
-        Some(provider) => provider,
-        None => match pick_one(&mut terminal, &mut events, "Choose a provider:", provider_options).await? {
-            Some(provider) => provider,
-            None => return Ok(None),
-        },
-    };
-
-    let preset = match preset {
-        Some(preset) => preset,
-        None => match pick_one(&mut terminal, &mut events, "Choose a preset:", preset_options()).await? {
-            Some(preset) => preset,
-            None => return Ok(None),
-        },
-    };
-
-    let harnesses = if preset == Preset::BatteriesIncluded && harnesses.is_empty() {
-        match pick_harnesses(&mut terminal, &mut events).await? {
-            Some(harnesses) => harnesses,
-            None => return Ok(None),
-        }
-    } else {
-        harnesses
-    };
-
-    Ok(Some((provider, preset, harnesses)))
-}
-
-struct WizardTerminal(DefaultTerminal);
-
-impl WizardTerminal {
-    fn enter() -> io::Result<Self> {
-        ratatui::try_init().map(Self).inspect_err(|_| ratatui::restore())
-    }
-
-    fn draw(&mut self, lines: Vec<Line<'static>>) -> io::Result<()> {
-        self.0.draw(|frame| frame.render_widget(Paragraph::new(lines), frame.area()))?;
-        Ok(())
-    }
-}
-
-impl Drop for WizardTerminal {
-    fn drop(&mut self) {
-        ratatui::restore();
-    }
-}
-
-struct SelectOption<T> {
-    title: String,
-    description: Option<String>,
-    value: T,
-}
-
-struct Picker<T> {
-    options: Vec<SelectOption<T>>,
-    toggled: Vec<bool>,
-    cursor: usize,
-    multi: bool,
-}
-
-impl<T> Picker<T> {
-    fn is_selected(&self, index: usize) -> bool {
-        if self.multi { self.toggled[index] } else { index == self.cursor }
-    }
-
-    fn lines(&self, header: &str) -> Vec<Line<'static>> {
-        let mut lines = header_lines(header);
-        lines.extend(self.options.iter().enumerate().map(|(index, option)| {
-            let marker = match (self.multi, self.is_selected(index)) {
-                (true, true) => "[x] ",
-                (true, false) => "[ ] ",
-                (false, true) => "● ",
-                (false, false) => "○ ",
-            };
-            let description = option.description.as_deref().map_or_default(|description| format!(" - {description}"));
-            let style = if self.multi && index == self.cursor {
-                primary_style().add_modifier(Modifier::BOLD)
-            } else if self.is_selected(index) {
-                primary_style()
-            } else {
-                Style::default()
-            };
-            Line::styled(format!("{marker}{}{description}", option.title), style)
-        }));
-
-        let footer = if self.multi {
-            "  ↑/↓ to move · Space to toggle · Enter to confirm · Esc to cancel"
-        } else {
-            "  ↑/↓ to move · Enter to confirm · Esc to cancel"
-        };
-
-        lines.extend(footer_lines(footer));
-        lines
-    }
-}
-
-async fn pick_harnesses(
-    terminal: &mut WizardTerminal,
-    events: &mut EventStream,
-) -> Result<Option<Vec<HarnessIntegration>>, InitError> {
-    let options = HarnessIntegration::value_variants()
-        .iter()
-        .map(|harness| SelectOption {
-            title: harness.title(),
-            description: Some(harness.description()),
-            value: *harness,
+pub(super) fn run(args: &mut SettingsInitArgs) -> Result<(Provider, Preset), InitError> {
+    let result = ratatui::try_init().map_err(InitError::Terminal).and_then(|mut terminal| {
+        Wizard(|lines: Screen| {
+            terminal
+                .draw(|frame| frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), frame.area()))?;
+            Ok(match event::read()? {
+                Event::Key(key) if key.kind != KeyEventKind::Release => key.code,
+                _ => KeyCode::Null,
+            })
         })
-        .collect::<Vec<_>>();
-    let picker = Picker { toggled: vec![true; options.len()], options, cursor: 0, multi: true };
-    run_picker(terminal, events, "Load prompts, skills, and rules from other harness conventions?", picker).await
+        .configure(args, |key| std::env::var_os(key).is_some())
+    });
+    ratatui::restore();
+    result
 }
 
-async fn pick_one<T>(
-    terminal: &mut WizardTerminal,
-    events: &mut EventStream,
-    header: &str,
-    options: Vec<(String, T)>,
-) -> Result<Option<T>, InitError> {
-    let options =
-        options.into_iter().map(|(title, value)| SelectOption { title, description: None, value }).collect::<Vec<_>>();
-    let picker = Picker { toggled: vec![false; options.len()], options, cursor: 0, multi: false };
-    let chosen = run_picker(terminal, events, header, picker).await?;
-    Ok(chosen.and_then(|values| values.into_iter().next()))
-}
-
-async fn run_picker<T>(
-    terminal: &mut WizardTerminal,
-    events: &mut EventStream,
-    header: &str,
-    mut picker: Picker<T>,
-) -> Result<Option<Vec<T>>, InitError> {
-    loop {
-        terminal.draw(picker.lines(header)).map_err(InitError::Terminal)?;
-
-        let Some(event) = next_event(events).await? else {
-            return Ok(None);
+impl<T: FnMut(Screen) -> io::Result<KeyCode>> Wizard<T> {
+    pub fn configure(
+        &mut self,
+        args: &mut SettingsInitArgs,
+        is_set: impl Fn(&str) -> bool,
+    ) -> Result<(Provider, Preset), InitError> {
+        let provider = match args.provider {
+            Some(provider) => provider,
+            None => self.provider(args, is_set)?,
         };
-        let Event::Key(key) = event else {
-            continue;
+        let preset = match args.preset {
+            Some(preset) => preset,
+            None => self.choose(
+                "Choose a preset:",
+                &[
+                    ("Minimal — one agent with bash + skills only", Preset::Minimal),
+                    (
+                        "Batteries-included — Plan + Build + Explore agents wired to coding/skills/subagents",
+                        Preset::BatteriesIncluded,
+                    ),
+                ],
+            )?,
         };
+        if preset == Preset::BatteriesIncluded && args.harnesses.is_empty() {
+            let option = |h: &HarnessIntegration| (format!("{} - {}", h.title(), h.description()), *h);
+            let options = HarnessIntegration::value_variants().iter().map(option).collect::<Vec<_>>();
+            let mut checked = vec![true; options.len()];
+            let title = "Load prompts, skills, and rules from other harness conventions?";
+            self.menu(title, &options, Some(&mut checked), &[])?;
+            args.harnesses = options.into_iter().zip(checked).filter_map(|((_, h), yes)| yes.then_some(h)).collect();
+        }
+        Ok((provider, preset))
+    }
 
-        let len = picker.options.len();
-        match key.code {
-            KeyCode::Esc => return Ok(None),
-            KeyCode::Enter => {
-                let selected = (0..len).map(|index| picker.is_selected(index)).collect::<Vec<_>>();
-                let chosen = picker
-                    .options
-                    .into_iter()
-                    .zip(selected)
-                    .filter_map(|(option, chosen)| chosen.then_some(option.value));
-                return Ok(Some(chosen.collect()));
+    fn provider(&mut self, args: &mut SettingsInitArgs, is_set: impl Fn(&str) -> bool) -> Result<Provider, InitError> {
+        let mut options = Vec::new();
+        for provider in supported_providers() {
+            let Some(key) = provider.required_env_var() else { continue };
+            let status = if is_set(key) { format!("✓ ${key} set") } else { format!("⚠ ${key} not set") };
+            options.push((format!("{:<14} {status}", provider.display_name()), Some(provider)));
+        }
+        let sections = [
+            (0, "API key providers\nAether found the following keys in your env, it did not read their values."),
+            (options.len(), "Other providers\nIf you don't want to use an API key."),
+        ];
+        options.extend([
+            ("Codex          Sign in with ChatGPT".into(), Some(Provider::Codex)),
+            ("AWS Bedrock    Uses default provider chain".into(), Some(Provider::Bedrock)),
+            ("Custom         OpenAI or Anthropic-compatible endpoint".into(), None),
+        ]);
+        let index = self.menu("Choose a provider:", &options, None, &sections)?;
+        options[index].1.map_or_else(|| self.custom(args), Ok)
+    }
+
+    fn custom(&mut self, args: &mut SettingsInitArgs) -> Result<Provider, InitError> {
+        let (provider, suffix) = self.choose(
+            "Choose an API protocol:",
+            &[
+                ("OpenAI-compatible — Chat Completions", (Provider::OpenaiCompatible, "chat/completions")),
+                ("Anthropic-compatible — Messages", (Provider::AnthropicCompatible, "v1/messages")),
+            ],
+        )?;
+        let url = self.input("API base URL:", &format!("Aether appends /{suffix} to this URL."), |url| {
+            compatible_url(url).map(|_| url.trim_end_matches('/').to_owned())
+        })?;
+        let destination = format!("Requests will be sent to {url}/{suffix}");
+        args.url = Some(url);
+        args.model = Some(self.input("Model ID:", &destination, parse_gateway_model)?);
+        args.auth = Some(self.choose(
+            "Choose authentication:",
+            &[
+                ("API key (add apiKey to user settings after setup)", ProviderAuthMode::Default),
+                ("None (local or unauthenticated endpoint)", ProviderAuthMode::None),
+            ],
+        )?);
+        args.context_window = self.input(
+            "Context window in tokens (optional):",
+            "Leave blank if unknown. Automatic context-based compaction needs this limit.",
+            |s| (!s.is_empty()).then(|| s.parse()).transpose().map_err(|_| "Enter a positive whole number.".into()),
+        )?;
+        Ok(provider)
+    }
+
+    fn choose<U: Copy>(&mut self, title: &str, choices: &[(&str, U)]) -> Result<U, InitError> {
+        let index = self.menu(title, choices, None, &[])?;
+        Ok(choices[index].1)
+    }
+
+    fn menu<U>(
+        &mut self,
+        title: &str,
+        options: &[(impl AsRef<str>, U)],
+        mut checked: Option<&mut [bool]>,
+        sections: &[(usize, &str)],
+    ) -> Result<usize, InitError> {
+        let (markers, help) = match checked {
+            Some(_) => (["[ ]", "[x]"], "↑/↓ to move · Space to toggle"),
+            None => (["○", "●"], "↑/↓ to move"),
+        };
+        let mut cursor = 0;
+        loop {
+            let mut lines = Vec::new();
+            for (i, (label, _)) in options.iter().enumerate() {
+                if let Some((heading, note)) = sections.iter().find(|s| s.0 == i).and_then(|s| s.1.split_once('\n')) {
+                    lines.extend((i != 0).then(Line::default));
+                    lines.push(heading.to_owned().bold().into());
+                    lines.extend(note.lines().map(|line| Line::from(line.to_owned()).dark_gray()));
+                    lines.push(Line::default());
+                }
+                let selected = checked.as_ref().map_or(i == cursor, |flags| flags[i]);
+                let line = Line::from(format!("{} {}", markers[usize::from(selected)], label.as_ref()));
+                let line = if selected || i == cursor { line.fg(GOLD) } else { line };
+                lines.push(if checked.is_some() && i == cursor { line.bold() } else { line });
             }
-            KeyCode::Char(' ') if picker.multi && len > 0 => {
-                picker.toggled[picker.cursor].toggle();
+            match (self.step(title, lines, help)?, &mut checked) {
+                (KeyCode::Enter, _) => return Ok(cursor),
+                (KeyCode::Up, _) => cursor = (cursor + options.len() - 1) % options.len(),
+                (KeyCode::Down, _) => cursor = (cursor + 1) % options.len(),
+                (KeyCode::Char(' '), Some(flags)) => flags[cursor].toggle(),
+                _ => {}
             }
-            KeyCode::Up if len > 0 => picker.cursor = (picker.cursor + len - 1) % len,
-            KeyCode::Down if len > 0 => picker.cursor = (picker.cursor + 1) % len,
-            _ => {}
+        }
+    }
+
+    fn input<U>(&mut self, title: &str, hint: &str, parse: impl Fn(&str) -> Result<U, String>) -> Result<U, InitError> {
+        let (mut value, mut error) = (String::new(), String::new());
+        loop {
+            let lines = vec![hint.to_owned().into(), format!("> {value}▏").into(), error.clone().red().into()];
+            let key = self.step(title, lines, "Type a value")?;
+            error.clear();
+            match key {
+                KeyCode::Char(c) => value.push(c),
+                KeyCode::Backspace => _ = value.pop(),
+                KeyCode::Enter => match parse(value.trim()) {
+                    Ok(parsed) => return Ok(parsed),
+                    Err(message) => error = message,
+                },
+                _ => {}
+            }
+        }
+    }
+
+    fn step(&mut self, title: &str, body: Screen, help: &str) -> Result<KeyCode, InitError> {
+        let mut lines = vec![title.to_owned().fg(GOLD).into(), Line::default()];
+        lines.extend(body);
+        lines.extend([Line::default(), format!("  {help} · Enter to confirm · Esc to cancel").dark_gray().into()]);
+        match (self.0)(lines)? {
+            KeyCode::Esc => Err(InitError::Cancelled),
+            key => Ok(key),
         }
     }
 }
 
-fn preset_options() -> Vec<(String, Preset)> {
-    vec![
-        ("Minimal — one agent with bash + skills only".to_string(), Preset::Minimal),
-        (
-            "Batteries-included — Plan + Build + Explore agents wired to coding/skills/subagents".to_string(),
-            Preset::BatteriesIncluded,
-        ),
-    ]
-}
-
-fn format_provider_title(provider: Provider) -> String {
-    let marker = match provider.required_env_var().filter(|variable| std::env::var(variable).is_err()) {
-        None => "✓ ready".to_string(),
-        Some(variable) => format!("⚠ set ${variable}"),
-    };
-    format!("{:<12} {marker}", provider.display_name())
-}
-
-async fn next_event(events: &mut EventStream) -> Result<Option<Event>, InitError> {
-    loop {
-        let Some(event) = events.next().await else {
-            return Ok(None);
-        };
-        let event = event.map_err(InitError::Terminal)?;
-        if matches!(&event, Event::Key(key) if matches!(key.kind, KeyEventKind::Release)) {
-            continue;
-        }
-        return Ok(Some(event));
-    }
-}
-
-fn header_lines(header: &str) -> Vec<Line<'static>> {
-    vec![Line::styled(header.to_string(), primary_style()), Line::default()]
-}
-
-fn footer_lines(footer: &str) -> [Line<'static>; 2] {
-    [Line::default(), Line::styled(footer.to_string(), Style::default().fg(Color::DarkGray))]
-}
-
-fn primary_style() -> Style {
-    Style::default().fg(Color::Rgb(255, 215, 0))
-}
+const GOLD: Color = Color::Rgb(255, 215, 0);

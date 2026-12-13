@@ -1,9 +1,10 @@
-use super::InitScope;
 use super::harness::HarnessIntegration;
-use super::recommendations::{ModelWithReasoning, ProviderRecommendations, recommended_for_provider};
+use super::recommendations::recommended_for_provider;
+use super::{InitError, InitScope, SettingsInitArgs};
 use aether_core::mcp::{InMemoryServerConfig, InMemoryType, McpConfig, McpServerConfig};
 use aether_core::mcp::{ToolExposure, ToolFilter, ToolMatcher};
 use aether_project::{AetherSettings, AgentConfig, McpSourceSpec, PromptSource};
+use llm::{ProviderConnectionOverride, ProviderConnectionOverrides};
 use llm::{ReasoningEffort, catalog::Provider};
 
 const SYSTEM_PATH: &str = "SYSTEM.md";
@@ -51,6 +52,36 @@ pub fn build_batteries_included_settings(
     batteries_settings(display, [choice.clone(), choice.clone(), choice], scope, harnesses)
 }
 
+pub(super) fn build_preset(
+    provider: Provider,
+    preset: Preset,
+    scope: InitScope,
+    args: &SettingsInitArgs,
+) -> Result<ResolvedPreset, InitError> {
+    let choices = match &args.model {
+        Some(id) => std::array::from_fn(|_| (format!("{provider}:{id}"), None)),
+        None => recommended_for_provider(provider).ok_or_else(|| InitError::UnsupportedProvider {
+            provider,
+            supported: supported_providers().map(Provider::parser_name).collect::<Vec<_>>().join(", "),
+        })?,
+    };
+    let mut built = match preset {
+        Preset::Minimal => {
+            let [plan, ..] = choices;
+            minimal_preset(provider, plan, scope)
+        }
+        Preset::BatteriesIncluded => batteries_included_preset(provider, choices, scope, &args.harnesses),
+    };
+    if let Some(url) = &args.url {
+        let connection = ProviderConnectionOverride { auth_mode: args.auth, ..ProviderConnectionOverride::url(url) };
+        built.settings.providers = ProviderConnectionOverrides::new([(provider.to_string(), connection)].into());
+        for agent in &mut built.settings.agents {
+            agent.context_window = args.context_window.map(Into::into);
+        }
+    }
+    Ok(built)
+}
+
 fn batteries_settings(
     display: &str,
     [plan, build, explore]: [ModelChoice; 3],
@@ -69,7 +100,7 @@ fn batteries_settings(
     }
 }
 
-type ModelChoice = (String, Option<ReasoningEffort>);
+pub(super) type ModelChoice = (String, Option<ReasoningEffort>);
 
 fn primary_agent(
     name: &str,
@@ -114,26 +145,13 @@ fn explore_agent(
     }
 }
 
-pub(crate) fn build_preset(
-    preset: Preset,
-    provider: Provider,
-    recs: &ProviderRecommendations,
-    scope: InitScope,
-    harnesses: &[HarnessIntegration],
-) -> ResolvedPreset {
-    match preset {
-        Preset::Minimal => minimal_preset(provider, recs, scope),
-        Preset::BatteriesIncluded => batteries_included_preset(provider, recs, scope, harnesses),
-    }
-}
-
-fn minimal_preset(provider: Provider, recs: &ProviderRecommendations, scope: InitScope) -> ResolvedPreset {
+fn minimal_preset(provider: Provider, (model, reasoning_effort): ModelChoice, scope: InitScope) -> ResolvedPreset {
     let display = provider.display_name();
     let agent = AgentConfig {
         name: "Default".to_string(),
         description: format!("{display} A minimal agent with only a bash tool and skills"),
-        model: recs.plan.model.to_string(),
-        reasoning_effort: recs.plan.reasoning_effort,
+        model,
+        reasoning_effort,
         user_invocable: true,
         mcps: vec![mcps(vec![("coding", vec![]), ("skills", skills_args(&[]))])],
         tools: ToolFilter {
@@ -151,12 +169,10 @@ fn minimal_preset(provider: Provider, recs: &ProviderRecommendations, scope: Ini
 
 fn batteries_included_preset(
     provider: Provider,
-    recs: &ProviderRecommendations,
+    choices: [ModelChoice; 3],
     scope: InitScope,
     harnesses: &[HarnessIntegration],
 ) -> ResolvedPreset {
-    let choice = |rec: &ModelWithReasoning| (rec.model.to_string(), rec.reasoning_effort);
-    let choices = [choice(&recs.plan), choice(&recs.build), choice(&recs.explore)];
     ResolvedPreset {
         files: &[
             TemplateFile { path: SYSTEM_PATH, body: SYSTEM_MD },
