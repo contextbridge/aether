@@ -38,9 +38,18 @@ pub async fn get_local_models() -> Vec<LlmModel> {
     models
 }
 
+pub fn parse_gateway_model(id: &str) -> Result<String, String> {
+    if id.is_empty() || id.trim() != id || id.contains(',') || id.contains(char::is_control) {
+        return Err("Expected one nonempty model ID".into());
+    }
+    Ok(id.to_owned())
+}
+
 impl LlmModel {
     pub(crate) fn parse_for(provider: Provider, model_id: &str) -> Result<Self, String> {
         match provider {
+            Provider::OpenaiCompatible => parse_gateway_model(model_id).map(Self::OpenaiCompatible),
+            Provider::AnthropicCompatible => parse_gateway_model(model_id).map(Self::AnthropicCompatible),
             Provider::Ollama => Ok(Self::Ollama(model_id.to_string())),
             Provider::LlamaCpp => Ok(Self::LlamaCpp(model_id.to_string())),
             Provider::Bedrock => model_id.parse().map(Self::Bedrock),
@@ -239,6 +248,10 @@ impl Provider {
         self.info().required_env_var
     }
 
+    pub fn is_compatible(self) -> bool {
+        matches!(self, Self::OpenaiCompatible | Self::AnthropicCompatible)
+    }
+
     pub fn env_vars(self) -> Vec<&'static str> {
         let overrides: &[&'static str] = match self {
             Self::Ollama => &["OLLAMA_HOST"],
@@ -257,7 +270,7 @@ impl Provider {
     /// Local providers run models on the user's machine — there's no
     /// remote API to call and no env var to satisfy.
     pub fn is_local(self) -> bool {
-        self.info().is_local
+        matches!(self, Self::Ollama | Self::LlamaCpp)
     }
 
     fn info(self) -> &'static ProviderInfo {
@@ -323,7 +336,6 @@ struct ProviderInfo {
     display_name: &'static str,
     required_env_var: Option<&'static str>,
     oauth_provider_id: Option<&'static str>,
-    is_local: bool,
     reasoning_off: ReasoningOff,
 }
 

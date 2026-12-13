@@ -292,9 +292,7 @@ mod tests {
                 base_url: Some("http://127.0.0.1:8787".to_string()),
                 auth_mode: Some(crate::ProviderAuthMode::None),
                 request_model: Some("production-coding".to_string()),
-                inference_profile_arn: None,
-                idle_timeout_secs: None,
-                transport: None,
+                ..Default::default()
             },
         )]));
 

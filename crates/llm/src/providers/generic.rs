@@ -9,10 +9,11 @@ use utils::variables::Vars;
 
 use crate::catalog::Provider;
 use crate::provider::{display_name, validate_reasoning};
+use crate::provider_connection::compatible_url;
 use crate::providers::anthropic::mappers::build_request as build_messages_request;
 use crate::providers::anthropic::streaming::decode_messages;
 use crate::providers::anthropic::types::StreamingRequest;
-use crate::providers::http::{SseData, anthropic_code, http_client, post_sse, responses_code};
+use crate::providers::http::{SseData, anthropic_code, http_client, http_client_builder, post_sse, responses_code};
 pub use crate::providers::openai::chat::ChatRequestPolicy;
 use crate::providers::openai::chat::build_chat_request;
 use crate::providers::openai::chat::streaming::decode_sse_chunk;
@@ -136,23 +137,32 @@ pub const OPENROUTER: ProviderConfig = ProviderConfig {
     }),
 };
 
+pub const OPENAI_COMPATIBLE: ProviderConfig = ProviderConfig {
+    provider: Provider::OpenaiCompatible,
+    api_base: None,
+    api_base_env: None,
+    default_model: "",
+    api: Api::ChatCompletions(COMPATIBLE_CHAT),
+};
+
+pub const ANTHROPIC_COMPATIBLE: ProviderConfig =
+    ProviderConfig { provider: Provider::AnthropicCompatible, api: Api::Messages, ..OPENAI_COMPATIBLE };
+
 pub const OLLAMA: ProviderConfig = ProviderConfig {
     provider: Provider::Ollama,
     api_base: Some("http://localhost:11434/v1"),
     api_base_env: Some("OLLAMA_HOST"),
-    default_model: "",
-    api: Api::ChatCompletions(LOCAL_CHAT),
+    ..OPENAI_COMPATIBLE
 };
 
 pub const LLAMACPP: ProviderConfig = ProviderConfig {
     provider: Provider::LlamaCpp,
     api_base: Some("http://localhost:8080/v1"),
     api_base_env: Some("LLAMA_CPP_HOST"),
-    default_model: "",
-    api: Api::ChatCompletions(LOCAL_CHAT),
+    ..OPENAI_COMPATIBLE
 };
 
-const LOCAL_CHAT: ChatRequestPolicy =
+const COMPATIBLE_CHAT: ChatRequestPolicy =
     ChatRequestPolicy { tool_call_reasoning_placeholder: false, ..ChatRequestPolicy::DEFAULT };
 
 pub(crate) const BUILT_INS: &[&ProviderConfig] = &[
@@ -168,6 +178,8 @@ pub(crate) const BUILT_INS: &[&ProviderConfig] = &[
     &OPENROUTER,
     &OLLAMA,
     &LLAMACPP,
+    &OPENAI_COMPATIBLE,
+    &ANTHROPIC_COMPATIBLE,
 ];
 
 /// A provider whose behavior is fully described by a [`ProviderConfig`].
@@ -233,7 +245,19 @@ impl GenericProvider {
         if config.provider.is_local() && !api_base.ends_with("/v1") {
             api_base.push_str("/v1");
         }
-        let http = http_client();
+        let provider = config.provider;
+        let (http, api_key) = if provider.is_compatible() {
+            let key = connection.api_key.as_ref().map_or(api_key, |key| key.0.as_str());
+            if connection.auth_mode == ProviderAuthMode::Default && key.trim().is_empty() {
+                return Err(LlmError::ProviderRequest(format!(
+                    "Set providers.{provider}.apiKey in user settings or disable authentication with auth: none"
+                )));
+            }
+            compatible_url(&api_base).map_err(LlmError::ProviderRequest)?;
+            (http_client_builder().redirect(reqwest::redirect::Policy::none()).build()?, key)
+        } else {
+            (http_client(), api_key)
+        };
         Ok(Self {
             config,
             responses: ResponsesClient::new(http.clone(), &api_base, transport, connection.idle_timeout),
@@ -669,6 +693,54 @@ mod tests {
 
         let provider = GenericProvider::new("key", &DEEPSEEK).unwrap().with_model("");
         assert_eq!(provider.display_name(), "DeepSeek");
+    }
+
+    #[tokio::test]
+    async fn compatible_endpoints_preserve_runtime_ids_and_use_protocol_auth() {
+        for (config, path, header, value) in [
+            (&OPENAI_COMPATIBLE, "/chat/completions", "authorization", "Bearer gateway-secret"),
+            (&ANTHROPIC_COMPATIBLE, "/v1/messages", "x-api-key", "gateway-secret"),
+        ] {
+            let model = "vendor/model:latest";
+            let id = format!("{}:{model}", config.provider);
+            let identity = id.parse::<LlmModel>().unwrap();
+            assert_eq!(identity.to_string(), id);
+            assert_eq!(identity.context_window(), None);
+            assert!(identity.pricing().is_none());
+            assert!(format!("{}:", config.provider).parse::<LlmModel>().is_err());
+            for auth_mode in [ProviderAuthMode::Default, ProviderAuthMode::None] {
+                let mut connection = ProviderConnectionConfig::from_override(
+                    serde_json::from_str(r#"{"apiKey":"gateway-secret"}"#).unwrap(),
+                );
+                connection.auth_mode = auth_mode;
+                assert!(!format!("{connection:?}").contains("gateway-secret"));
+                let mut fixture = ProviderFixture::builder(config).model(model).connection(connection).build().await;
+                let (captured, events) = fixture.run(&hello_context()).await;
+                assert_successful_stream(&events);
+                assert_eq!(captured.path, path);
+                assert_eq!(captured.body["model"], model);
+                assert_eq!(
+                    captured.headers.get(header).map(|v| v.to_str().unwrap()),
+                    (auth_mode == ProviderAuthMode::Default).then_some(value)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn compatible_endpoints_never_inherit_official_credentials_or_urls() {
+        let vars = Vars::new()
+            .with_env_lookup(|_| None)
+            .with("OPENAI_API_KEY", "official")
+            .with("ANTHROPIC_API_KEY", "official");
+        for config in [&OPENAI_COMPATIBLE, &ANTHROPIC_COMPATIBLE] {
+            assert!(matches!(GenericProvider::new("key", config), Err(LlmError::MissingProviderUrl { .. })));
+            let connection =
+                ProviderConnectionConfig { base_url: Some("https://example.org".into()), ..Default::default() };
+            assert!(
+                matches!(GenericProvider::from_vars(config, connection, &vars), Err(LlmError::ProviderRequest(message)) if message.contains("apiKey"))
+            );
+        }
     }
 
     #[test]
