@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.10.10](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.9...aether-llm-v0.10.10) - 2026-12-14
+
+### Added
+
+- restrict available models per provider in Aether settings ([#760](https://github.com/contextbridge/aether/pull/760))
+
+### Other
+
+- Update models ([#758](https://github.com/contextbridge/aether/pull/758))
+
 ## [0.10.9](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.8...aether-llm-v0.10.9) - 2026-12-14
 
 ### Added

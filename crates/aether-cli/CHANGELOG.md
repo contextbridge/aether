@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.12](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.11...aether-agent-cli-v0.10.12) - 2026-12-14
+
+### Added
+
+- restrict available models per provider in Aether settings ([#760](https://github.com/contextbridge/aether/pull/760))
+
+### Other
+
+- Update models ([#758](https://github.com/contextbridge/aether/pull/758))
+
 ## [0.10.11](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.10...aether-agent-cli-v0.10.11) - 2026-12-14
 
 ### Added
