@@ -589,6 +589,7 @@ mod tests {
             ("openai.gpt-6.2-astra", "https://bedrock-mantle.${AWS_REGION}.api.aws/openai/v1"),
             ("us.openai.gpt-6.2-sol", "https://bedrock-runtime.${AWS_REGION}.amazonaws.com/openai/v1"),
             ("us.openai.gpt-6.2-astra", "https://bedrock-runtime.${AWS_REGION}.amazonaws.com/openai/v1"),
+            ("us.openai.gpt-6.3-astra", "https://bedrock-runtime.${AWS_REGION}.amazonaws.com/openai/v1"),
             ("openai.gpt-6.1-sol", "https://bedrock-mantle.${AWS_REGION}.api.aws/openai/v1"),
             ("us.openai.gpt-6.1-sol", "https://bedrock-runtime.${AWS_REGION}.amazonaws.com/openai/v1"),
             ("openai.gpt-5.6-luna", "https://bedrock-mantle.${AWS_REGION}.api.aws/openai/v1"),
