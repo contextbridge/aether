@@ -52,7 +52,7 @@ mod tests {
     #[test]
     fn forwards_every_alloy_members_credentials() {
         assert_eq!(
-            forwarded("anthropic:claude-opus-4-6,openai:gpt-5"),
+            forwarded("anthropic:claude-opus-4-6,openai:gpt-5.5"),
             ["AETHER_HOME", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"]
         );
     }
