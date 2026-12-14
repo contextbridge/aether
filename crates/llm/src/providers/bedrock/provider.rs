@@ -283,9 +283,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn bedrock_gpt_6_2_responses_put_reusable_instructions_first() {
-        for model in ["us.openai.gpt-6.2-sol", "us.openai.gpt-6.2-astra", "openai.gpt-6.2-sol", "openai.gpt-6.2-astra"]
-        {
+    async fn bedrock_gpt_responses_put_reusable_instructions_first() {
+        for model in [
+            "us.openai.gpt-6.2-sol",
+            "us.openai.gpt-6.2-astra",
+            "us.openai.gpt-6.3-astra",
+            "openai.gpt-6.2-sol",
+            "openai.gpt-6.2-astra",
+        ] {
             let mut server = CaptureServer::start_responses().await;
             let provider = create_provider(&server.base_url, model).await;
             let mut context = hello_context();

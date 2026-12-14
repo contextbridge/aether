@@ -293,9 +293,10 @@ fn generate_emits_provider_docs() {
 
 #[test]
 fn generate_routes_only_existing_us_gpt_6_profiles_to_runtime() {
+    let versions = ["6-luna", "6-sol", "6-astra", "6.1-sol", "6.2-sol", "6.2-astra", "6.3-astra"];
     let mut data = Catalog::new();
     let mut models = Vec::new();
-    for version in ["6-luna", "6-sol", "6-astra", "6.1-sol", "6.2-sol", "6.2-astra"] {
+    for version in versions {
         for prefix in ["us", "global"] {
             let id = format!("{prefix}.openai.gpt-{version}");
             models.push(Model::new(id).name(format!("GPT-{version} ({prefix})")));
@@ -308,7 +309,7 @@ fn generate_routes_only_existing_us_gpt_6_profiles_to_runtime() {
     data.models("amazon-bedrock", models);
     let docs = data.generate().unwrap().provider_docs.remove("amazon-bedrock").unwrap();
 
-    for version in ["6-luna", "6-sol", "6-astra", "6.1-sol", "6.2-sol", "6.2-astra"] {
+    for version in versions {
         let id = format!("openai.gpt-{version}");
         assert!(docs.contains(&format!(
             "| `us.{id}` | `https://bedrock-runtime.${{AWS_REGION}}.amazonaws.com/openai/v1` | `responses` |"
