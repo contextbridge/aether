@@ -299,7 +299,7 @@ The top-level `providers` object (or per-agent `providers`) overrides how Aether
 | `url`                 | Base URL for API requests. Used by OpenAI-compatible, Foundry, and local providers. |
 | `apiKey`              | Gateway API key for `openai-compatible` or `anthropic-compatible`. |
 | `auth`                | Authentication mode: `default` (provider default) or `none` (skip auth). Use `none` only behind a trusted proxy that injects credentials. |
-| `models`              | Exact model IDs allowed for this provider, without the provider prefix. Omit to allow all available models or use `[]` to disable the provider. |
+| `models`              | Exact model IDs without the provider prefix. Setting `models` on any provider enables an allowlist across all providers. |
 | `requestModel`        | Overrides the model id sent in requests without changing the catalog identity used for capabilities, context window, and display. |
 | `inferenceProfileArn` | Bedrock application inference profile ARN to route requests through.       |
 | `idleTimeoutSecs`     | Seconds the provider may stay silent, before responding or between stream events, before the request fails with a retryable timeout. Defaults to 300; raise it for slow local models. |
@@ -320,7 +320,9 @@ The top-level `providers` object (or per-agent `providers`) overrides how Aether
 }
 ```
 
-For example, `bedrock.models` above limits the ACP selector and explicit selections without querying AWS. A project or agent list replaces the inherited list for that provider.
+In this example, only the listed Bedrock model appears in the ACP selector and can be selected explicitly. The Azure connection settings alone do not allow any Azure models. To use both providers, add a `models` list to `azure-foundry` as well.
+
+A project or agent list replaces the inherited list for that provider. The effective lists together form the allowlist. An empty list (`[]`) contributes no models; if it is the only list, no models are allowed. Omit `models` everywhere to keep automatic discovery.
 
 The CLI equivalents are `--provider PROVIDER.url=...`, `--provider PROVIDER.auth=...`, `--provider PROVIDER.request-model=...`, `--provider PROVIDER.idle-timeout-secs=...`, `--provider PROVIDER.transport=...`, and `--provider bedrock.inference-profile-arn=...`.
 

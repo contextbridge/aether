@@ -384,6 +384,7 @@ impl AcpTestHarness {
         let oauth_store = Arc::new(aether_auth::MemoryCredentialStore::new());
         let state = Arc::new(AcpState::with_login(
             AcpStateConfig {
+                providers: ProviderConnectionOverrides::default(),
                 session_store: session_store.clone(),
                 workspace_manager,
                 oauth_credential_store: oauth_store.clone(),

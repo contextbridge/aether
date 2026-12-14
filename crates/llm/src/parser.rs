@@ -286,7 +286,7 @@ mod tests {
 
     #[tokio::test]
     async fn provider_models_rejects_excluded_alloy_member_before_connecting() {
-        let connections = serde_json::from_str(r#"{"bedrock":{"models":[]}}"#).unwrap();
+        let connections = serde_json::from_str(r#"{"anthropic":{"models":["claude-sonnet-4-6"]}}"#).unwrap();
         let spec = "anthropic:claude-sonnet-4-6,bedrock:anthropic.claude-sonnet-4-5-20250929-v1:0";
         let Err(error) = ModelProviderParser::default().parse(spec, &connections).await else {
             panic!("excluded Bedrock model was accepted");

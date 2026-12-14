@@ -46,7 +46,8 @@ pub struct ProviderConnectionConfig {
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProviderConnectionOverride {
-    /// Allowed catalog IDs without the provider prefix. Omit for all models, or use [] for none.
+    /// Allowed model IDs without the provider prefix. Setting this on any provider (even to [])
+    /// restricts all providers to explicitly listed models. Omit everywhere for normal discovery.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub models: Option<Vec<String>>,
     /// Base URL override for the provider's API endpoint.
@@ -201,13 +202,34 @@ impl ProviderConnectionOverrides {
     }
 
     fn allows_id(&self, provider: &str, id: &str) -> bool {
-        self.providers.get(provider).and_then(|p| p.models.as_ref()).is_none_or(|ids| ids.iter().any(|m| m == id))
+        match self.providers.get(provider).and_then(|p| p.models.as_ref()) {
+            Some(ids) => ids.iter().any(|m| m == id),
+            None => self.providers.values().all(|p| p.models.is_none()),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_lists_form_one_allowlist_across_providers() {
+        let mut providers: ProviderConnectionOverrides =
+            serde_json::from_str(r#"{"anthropic":{"idleTimeoutSecs":90}}"#).unwrap();
+        let sonnet = "anthropic:claude-sonnet-4-6".parse().unwrap();
+        let codex = "codex:gpt-6-luna".parse().unwrap();
+        assert!(providers.allows_model(&sonnet));
+        assert!(providers.allows_model(&codex));
+        providers.merge(serde_json::from_str(r#"{"bedrock":{"models":[]}}"#).unwrap());
+        assert!(!providers.allows_model(&sonnet));
+        assert!(!providers.allows_model(&codex));
+        providers.merge(serde_json::from_str(r#"{"anthropic":{"models":["claude-sonnet-4-6"]}}"#).unwrap());
+        assert!(providers.allows_model(&sonnet));
+        assert!(providers.validate_models("anthropic:claude-sonnet-4-6,codex:gpt-6-luna").is_err());
+        providers.merge(serde_json::from_str(r#"{"codex":{"models":["gpt-6-luna"]}}"#).unwrap());
+        assert!(providers.validate_models("anthropic:claude-sonnet-4-6,codex:gpt-6-luna").is_ok());
+    }
 
     #[test]
     fn provider_models_are_replaced_only_when_specified() {

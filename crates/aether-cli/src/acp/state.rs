@@ -47,6 +47,7 @@ pub(crate) trait ProviderLogin: Send + Sync {
 
 /// Host control plane owning one active session actor independently of its client.
 pub(crate) struct AcpState {
+    auth_providers: Vec<&'static LlmModel>,
     client_slot: ClientSlot,
     login: Arc<dyn ProviderLogin>,
     registry: SessionRegistry,
@@ -60,6 +61,7 @@ pub(crate) struct AcpState {
 }
 
 pub(crate) struct AcpStateConfig {
+    pub(crate) providers: llm::ProviderConnectionOverrides,
     pub(crate) session_store: Arc<SessionStore>,
     pub(crate) workspace_manager: Arc<WorkspaceManager>,
     pub(crate) oauth_credential_store: Arc<dyn OAuthCredentialStorage>,
@@ -161,7 +163,13 @@ impl AcpState {
             Arc::clone(&config.oauth_credential_store),
             config.telemetry.as_ref().map(|runtime| runtime.observer_factory()),
         );
+        let mut seen = HashSet::new();
+        let auth_providers = LlmModel::all()
+            .iter()
+            .filter(|model| config.providers.allows_model(model) && seen.insert(model.provider()))
+            .collect();
         Self {
+            auth_providers,
             client_slot: ClientSlot::default(),
             login,
             registry: SessionRegistry::new(),
@@ -210,14 +218,13 @@ impl AcpState {
                     .session(session_capabilities)
                     .auth(acp::AgentAuthCapabilities::new().status(acp::AuthStatusCapabilities::new())),
             )
-            .auth_methods(build_auth_methods()))
+            .auth_methods(build_auth_methods(&self.auth_providers)))
     }
 
     pub(crate) fn auth_status(&self) -> acp::AuthStatusResponse {
-        let mut seen = HashSet::new();
-        let accounts: Vec<_> = LlmModel::all()
+        let accounts: Vec<_> = self
+            .auth_providers
             .iter()
-            .filter(|model| seen.insert(model.provider()))
             .filter_map(|model| provider_account(model, self.oauth_credential_store.as_ref()))
             .collect();
         let state = if accounts.is_empty() { acp::AuthState::Unauthenticated } else { acp::AuthState::Authenticated };
@@ -682,9 +689,9 @@ fn mcp_elicitation(client: &acp::ClientCapabilities) -> ElicitationCapability {
     capability
 }
 
-fn build_auth_methods() -> Vec<AuthMethod> {
+fn build_auth_methods(providers: &[&LlmModel]) -> Vec<AuthMethod> {
     let mut seen = HashSet::new();
-    LlmModel::all()
+    providers
         .iter()
         .filter_map(|model| Some((model.oauth_provider_id()?, model.provider_display_name())))
         .filter(|(id, _)| seen.insert(*id))
