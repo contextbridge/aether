@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.14](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.13...aether-agent-cli-v0.10.14) - 2026-12-14
+
+### Fixed
+
+- treat provider model lists as a single allowlist ([#764](https://github.com/contextbridge/aether/pull/764))
+
 ## [0.10.13](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.12...aether-agent-cli-v0.10.13) - 2026-12-14
 
 ### Other

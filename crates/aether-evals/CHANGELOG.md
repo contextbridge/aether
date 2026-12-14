@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.6.14](https://github.com/contextbridge/aether/compare/aether-evals-v0.6.13...aether-evals-v0.6.14) - 2026-12-14
+
+### Other
+
+- updated the following local packages: aether-llm, aether-agent-core
+
 ## [0.6.13](https://github.com/contextbridge/aether/compare/aether-evals-v0.6.12...aether-evals-v0.6.13) - 2026-12-14
 
 ### Other
