@@ -1,6 +1,9 @@
-use crate::init::{HarnessIntegration, InitRequest, InitTargetRequest, OverwriteMode, Preset};
+use crate::init::{HarnessIntegration, Preset};
+use crate::provider_connection_args::parse_auth_mode;
 use clap::{Args, Subcommand};
+use llm::ProviderAuthMode;
 use llm::catalog::Provider;
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Subcommand)]
@@ -9,7 +12,7 @@ pub enum SettingsCommand {
     Init(SettingsInitArgs),
 }
 
-#[derive(Debug, Clone, Args)]
+#[derive(Debug, Clone, Default, Args)]
 #[command(group(
     clap::ArgGroup::new("scope")
         .required(true)
@@ -32,6 +35,15 @@ pub struct SettingsInitArgs {
     #[arg(long)]
     pub provider: Option<Provider>,
 
+    #[arg(long, requires = "provider", help = "API base URL for openai-compatible or anthropic-compatible")]
+    pub url: Option<String>,
+    #[arg(long, requires = "url", help = "Custom model ID without the provider prefix")]
+    pub model: Option<String>,
+    #[arg(long, requires = "url", value_parser = parse_auth_mode, help = "Custom endpoint authentication: default (API key) or none")]
+    pub auth: Option<ProviderAuthMode>,
+    #[arg(long, requires = "url", help = "Custom model token limit for automatic compaction")]
+    pub context_window: Option<NonZeroU32>,
+
     /// Preset to write (`minimal` or `batteries-included`). Skips the prompt when set.
     #[arg(long)]
     pub preset: Option<Preset>,
@@ -43,19 +55,6 @@ pub struct SettingsInitArgs {
     /// Overwrite an existing settings file at the selected target.
     #[arg(long)]
     pub force: bool,
-}
-
-impl From<SettingsInitArgs> for InitRequest {
-    fn from(args: SettingsInitArgs) -> Self {
-        let target = if args.user { InitTargetRequest::User } else { InitTargetRequest::Project { path: args.path } };
-        Self {
-            target,
-            provider: args.provider,
-            preset: args.preset,
-            harnesses: args.harnesses,
-            overwrite: if args.force { OverwriteMode::OverwriteExisting } else { OverwriteMode::PreserveExisting },
-        }
-    }
 }
 
 #[cfg(test)]

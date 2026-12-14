@@ -4,10 +4,10 @@ use aether_cli::client::{ClientArgs, ClientRunError, run_client};
 use aether_cli::error::CliError;
 use aether_cli::generate_command::{GenerateArgs, GenerateCommandError, run as run_generate_command};
 use aether_cli::headless::{HeadlessArgs, run_headless};
-use aether_cli::init::{InitError, InitOutcome, InitRequest, next_steps_message, run_init};
+use aether_cli::init::{InitError, InitOutcome, next_steps_message, run_init};
 use aether_cli::mcp_command::{McpArgs, McpCommandError, run as run_mcp_command};
 use aether_cli::sessions::{SessionsCommand, SessionsCommandError, run as run_sessions_command};
-use aether_cli::settings::SettingsCommand;
+use aether_cli::settings::{SettingsCommand, SettingsInitArgs};
 use aether_cli::show_prompt::{PromptArgs, run_prompt};
 use aether_project::{AgentCatalog, project_settings_path, user_settings_path};
 use clap::{Parser, Subcommand};
@@ -102,7 +102,7 @@ fn main() -> ExitCode {
         Some(Command::Mcp(args)) => success(rt.block_on(run_mcp_command(args))),
 
         Some(Command::Settings(SettingsCommand::Init(args))) => {
-            success(rt.block_on(run_init(args.into())).map(|outcome| print_next_steps(&outcome)))
+            success(run_init(args).map(|outcome| print_next_steps(&outcome)))
         }
 
         Some(Command::Sessions(command)) => success(run_sessions_command(command)),
@@ -152,9 +152,9 @@ async fn run_default_command() -> Result<ExitCode, MainError> {
         .map_err(|error| MainError::Settings(invalid_settings_message(&existing_settings, error)))?
         .is_none()
     {
-        let outcome = run_init(InitRequest::user_onboarding()).await?;
+        let outcome = run_init(SettingsInitArgs { user: true, ..Default::default() })?;
         print_next_steps(&outcome);
-        if matches!(outcome, InitOutcome::Cancelled | InitOutcome::Applied { missing_env_var: Some(_), .. }) {
+        if matches!(outcome, InitOutcome::Cancelled | InitOutcome::Applied { credential_hint: Some(_), .. }) {
             return Ok(ExitCode::SUCCESS);
         }
     }

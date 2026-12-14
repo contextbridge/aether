@@ -101,7 +101,7 @@ fn parse_transport(value: &str) -> Result<ResponsesTransport, String> {
     }
 }
 
-fn parse_auth_mode(value: &str) -> Result<ProviderAuthMode, String> {
+pub(crate) fn parse_auth_mode(value: &str) -> Result<ProviderAuthMode, String> {
     match value {
         "default" => Ok(ProviderAuthMode::Default),
         "none" => Ok(ProviderAuthMode::None),

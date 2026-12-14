@@ -96,3 +96,31 @@ fn assert_initialize_response(response: &Value) {
     assert!(response["result"]["capabilities"]["session"].is_object());
     assert!(response["result"]["capabilities"].get("loadSession").is_none());
 }
+
+#[test]
+fn session_offers_configured_compatible_models_without_discovery() -> TestResult {
+    let home = tempfile::tempdir()?;
+    let settings = json!({
+        "credentialsStore": {"type":"memory"},
+        "providers": {
+            "openai-compatible": {"url":"http://localhost:8000/v1", "auth":"none"},
+            "anthropic-compatible": {"url":"http://localhost:8000", "auth":"none"}
+        },
+        "prompts":[{"type":"text", "text":"Help with code"}],
+        "agents":[
+            {"name":"Build", "description":"Build", "model":"openai-compatible:vendor/code", "userInvocable":true},
+            {"name":"Plan", "description":"Plan", "model":"anthropic-compatible:vendor/plan", "userInvocable":true}
+        ]
+    });
+    let mut agent = AcpProcess::builder()
+        .log_dir(home.path())
+        .env("AETHER_HOME", home.path())
+        .settings_json(&settings.to_string())
+        .spawn()?;
+    agent.initialize()?;
+    let session = agent.request("session/new", &json!({ "cwd": home.path(), "mcpServers": [] }))?;
+    let options = session["configOptions"].to_string();
+    assert!(options.contains("openai-compatible:vendor/code"));
+    assert!(options.contains("anthropic-compatible:vendor/plan"));
+    Ok(())
+}

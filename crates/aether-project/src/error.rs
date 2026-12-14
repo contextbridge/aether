@@ -10,6 +10,9 @@ pub enum SettingsError {
     #[error("Failed to parse settings file: {0}")]
     ParseError(String),
 
+    #[error("Cannot override the origin of providers.{provider}.url; change the original endpoint instead")]
+    GatewayOriginOverride { provider: llm::catalog::Provider },
+
     /// An agent entry has an invalid model string.
     #[error("Invalid model '{model}' for agent '{agent}': {error}")]
     InvalidModel { agent: String, model: String, error: String },

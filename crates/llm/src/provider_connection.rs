@@ -21,10 +21,21 @@ pub enum ResponsesTransport {
     WebSocket,
 }
 
+#[derive(Clone, PartialEq, Eq, Hash, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
+#[serde(transparent)]
+pub struct ProviderApiKey(pub(crate) String);
+
+impl std::fmt::Debug for ProviderApiKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("[redacted]")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ProviderConnectionConfig {
     pub base_url: Option<String>,
     pub auth_mode: ProviderAuthMode,
+    pub api_key: Option<ProviderApiKey>,
     pub request_model: Option<String>,
     pub inference_profile_arn: Option<String>,
     pub idle_timeout: Duration,
@@ -38,6 +49,9 @@ pub struct ProviderConnectionOverride {
     /// Base URL override for the provider's API endpoint.
     #[serde(default, rename = "url", skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
+    #[schemars(description = "API key for an OpenAI-compatible or Anthropic-compatible gateway.")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<ProviderApiKey>,
     /// Authentication mode. `default` uses the provider's normal credential
     /// chain; `none` disables auth, for local or unauthenticated servers.
     #[serde(default, rename = "auth", skip_serializing_if = "Option::is_none")]
@@ -60,10 +74,25 @@ pub struct ProviderConnectionOverrides {
     providers: BTreeMap<String, ProviderConnectionOverride>,
 }
 
+pub fn compatible_url(value: &str) -> Result<reqwest::Url, String> {
+    reqwest::Url::parse(value)
+        .ok()
+        .filter(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.query().is_none()
+                && url.fragment().is_none()
+                && !value.contains(char::is_whitespace)
+        })
+        .ok_or_else(|| "Enter an HTTP(S) base URL without credentials, query or fragment".into())
+}
+
 impl ProviderConnectionConfig {
     pub fn from_override(value: ProviderConnectionOverride) -> Self {
         Self {
             base_url: value.base_url,
+            api_key: value.api_key,
             auth_mode: value.auth_mode.unwrap_or_default(),
             request_model: value.request_model,
             inference_profile_arn: value.inference_profile_arn,
@@ -77,14 +106,7 @@ impl ProviderConnectionConfig {
 
 impl Default for ProviderConnectionConfig {
     fn default() -> Self {
-        Self {
-            base_url: None,
-            auth_mode: ProviderAuthMode::default(),
-            request_model: None,
-            inference_profile_arn: None,
-            idle_timeout: DEFAULT_STREAM_IDLE_TIMEOUT,
-            transport: None,
-        }
+        Self::from_override(ProviderConnectionOverride::default())
     }
 }
 
@@ -122,25 +144,17 @@ impl ProviderConnectionOverride {
         Self { idle_timeout_secs: Some(secs), ..Self::default() }
     }
 
-    pub fn merge(&mut self, override_value: Self) {
-        if override_value.base_url.is_some() {
-            self.base_url = override_value.base_url;
-        }
-        if override_value.auth_mode.is_some() {
-            self.auth_mode = override_value.auth_mode;
-        }
-        if override_value.request_model.is_some() {
-            self.request_model = override_value.request_model;
-        }
-        if override_value.inference_profile_arn.is_some() {
-            self.inference_profile_arn = override_value.inference_profile_arn;
-        }
-        if override_value.idle_timeout_secs.is_some() {
-            self.idle_timeout_secs = override_value.idle_timeout_secs;
-        }
-        if override_value.transport.is_some() {
-            self.transport = override_value.transport;
-        }
+    pub fn merge(&mut self, overrides: Self) {
+        let base = std::mem::take(self);
+        *self = Self {
+            base_url: overrides.base_url.or(base.base_url),
+            api_key: overrides.api_key.or(base.api_key),
+            auth_mode: overrides.auth_mode.or(base.auth_mode),
+            request_model: overrides.request_model.or(base.request_model),
+            inference_profile_arn: overrides.inference_profile_arn.or(base.inference_profile_arn),
+            idle_timeout_secs: overrides.idle_timeout_secs.or(base.idle_timeout_secs),
+            transport: overrides.transport.or(base.transport),
+        };
     }
 }
 
@@ -155,10 +169,7 @@ impl ProviderConnectionOverrides {
 
     pub fn merge(&mut self, overrides: ProviderConnectionOverrides) {
         for (provider, override_value) in overrides.providers {
-            self.providers
-                .entry(provider)
-                .and_modify(|existing| existing.merge(override_value.clone()))
-                .or_insert(override_value);
+            self.providers.entry(provider).or_default().merge(override_value);
         }
     }
 

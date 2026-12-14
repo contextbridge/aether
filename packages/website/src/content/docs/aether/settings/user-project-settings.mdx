@@ -89,13 +89,19 @@ Here `AGENTS.md` resolves to `<workspace-root>/AGENTS.md`.
 
 ## Initialization options
 
-`aether settings init` runs an interactive wizard by default. Pass flags to answer the prompts non-interactively, which is useful for scripts and CI:
+`aether settings init` runs an interactive wizard by default. The provider picker only checks whether the listed API key environment variables are set, not what they contain. Codex and Bedrock are always listed; the picker does not check your sign-in status or AWS credentials. Choose **Custom** for an [OpenAI or Anthropic-compatible endpoint](/aether/settings/llm-providers/#custom-endpoints).
+
+Pass flags to answer the prompts non-interactively, which is useful for scripts and CI:
 
 | Flag | Description |
 | ---- | ----------- |
 | `--user` / `--project` | Required. Choose the settings scope. |
 | `--path <dir>` | Project directory to initialize (defaults to `.`). Only with `--project`. |
 | `--provider <name>` | Provider to use, e.g. `anthropic`, `codex`, or `bedrock`. Skips the provider prompt. |
+| `--url <url>` | Required base URL for `openai-compatible` or `anthropic-compatible`. |
+| `--model <id>` | Required custom model ID, without the Aether provider prefix. |
+| `--auth <mode>` | Custom endpoints: `default` for the dedicated API key, or `none` for no authentication. |
+| `--context-window <tokens>` | Optional positive token limit for a custom model. |
 | `--preset <name>` | `minimal` (a single agent with bash and skills tools) or `batteries-included` (Plan, Build, and Explore agents wired to the built-in MCP servers). Skips the preset prompt. |
 | `--harness <name>` | Harness conventions to auto-load with `batteries-included`. Repeatable: `claude`, `agents`. |
 | `--force` | Overwrite an existing settings file at the selected target. |

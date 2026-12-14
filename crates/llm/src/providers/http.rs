@@ -13,7 +13,11 @@ use std::time::Duration;
 pub(crate) type SseData = Pin<Box<dyn Stream<Item = Result<String>> + Send>>;
 
 pub(crate) fn http_client() -> reqwest::Client {
-    reqwest::Client::builder().connect_timeout(Duration::from_secs(30)).build().expect("HTTP client should build")
+    http_client_builder().build().expect("HTTP client should build")
+}
+
+pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder().connect_timeout(Duration::from_secs(30))
 }
 
 pub(crate) fn post_sse<T: Serialize>(

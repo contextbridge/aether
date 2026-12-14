@@ -246,7 +246,7 @@ impl ProviderConfig {
         }
     }
 
-    const fn local(
+    const fn runtime(
         enum_name: &'static str,
         parser_name: &'static str,
         genai_provider_name: &'static str,
@@ -260,7 +260,7 @@ impl ProviderConfig {
         }
     }
 
-    fn is_local(&self) -> bool {
+    fn is_runtime(&self) -> bool {
         self.model_ids == ModelIds::Runtime
     }
 
@@ -358,8 +358,15 @@ const PROVIDERS: &[ProviderConfig] = &[
         model_ids: ModelIds::Hybrid,
         ..ProviderConfig::standard("amazon-bedrock", "Bedrock", "bedrock", "AWS Bedrock", None)
     },
-    ProviderConfig::local("Ollama", "ollama", "ollama", "Ollama"),
-    ProviderConfig::local("LlamaCpp", "llamacpp", "llama.cpp", "LlamaCpp"),
+    ProviderConfig::runtime("OpenaiCompatible", "openai-compatible", "openai-compatible", "OpenAI-compatible"),
+    ProviderConfig::runtime(
+        "AnthropicCompatible",
+        "anthropic-compatible",
+        "anthropic-compatible",
+        "Anthropic-compatible",
+    ),
+    ProviderConfig::runtime("Ollama", "ollama", "ollama", "Ollama"),
+    ProviderConfig::runtime("LlamaCpp", "llamacpp", "llama.cpp", "LlamaCpp"),
 ];
 
 struct ExplicitModel {
@@ -456,7 +463,7 @@ struct CodegenCtx {
 
 /// Providers with a fixed model list read from models.dev.
 fn catalog_providers() -> impl Iterator<Item = &'static ProviderConfig> {
-    PROVIDERS.iter().filter(|cfg| !cfg.is_local())
+    PROVIDERS.iter().filter(|cfg| !cfg.is_runtime())
 }
 
 fn build_provider_models(data: &ModelsDevData) -> Result<ProviderModels, CodegenError> {
@@ -656,8 +663,8 @@ fn emit_generated_source(ctx: &CodegenCtx) -> String {
 fn emit_provider_enum() -> TokenStream {
     let variants: Vec<_> = PROVIDERS.iter().map(|cfg| format_ident!("{}", cfg.enum_name)).collect();
     let info = PROVIDERS.iter().map(|cfg| {
-        let (parser_name, genai_provider_name, display_name, is_local) =
-            (cfg.parser_name, cfg.genai_provider_name, cfg.display_name, cfg.is_local());
+        let (parser_name, genai_provider_name, display_name) =
+            (cfg.parser_name, cfg.genai_provider_name, cfg.display_name);
         let required_env_var = option_tokens(cfg.env_var);
         let oauth_provider_id = option_tokens(cfg.oauth_provider_id);
         let reasoning_off = variant_ident(cfg.reasoning_off);
@@ -668,7 +675,6 @@ fn emit_provider_enum() -> TokenStream {
                 display_name: #display_name,
                 required_env_var: #required_env_var,
                 oauth_provider_id: #oauth_provider_id,
-                is_local: #is_local,
                 reasoning_off: ReasoningOff::#reasoning_off,
             }
         }
@@ -808,7 +814,7 @@ fn emit_llm_model() -> TokenStream {
             ModelIds::Runtime => None,
         }
     });
-    let runtime_pats = PROVIDERS.iter().filter(|cfg| cfg.is_local()).map(|cfg| {
+    let runtime_pats = PROVIDERS.iter().filter(|cfg| cfg.is_runtime()).map(|cfg| {
         let v = format_ident!("{}", cfg.enum_name);
         quote! { Self::#v(id) }
     });
@@ -883,8 +889,8 @@ fn emit_provider_docs(ctx: &CodegenCtx) -> BTreeMap<String, String> {
     PROVIDERS
         .iter()
         .map(|cfg| {
-            let doc = if cfg.is_local() {
-                local_provider_doc(cfg)
+            let doc = if cfg.is_runtime() {
+                runtime_provider_doc(cfg)
             } else {
                 catalog_provider_doc(cfg, &ctx.provider_models[cfg.dev_id])
             };
@@ -945,12 +951,16 @@ fn catalog_provider_doc(cfg: &ProviderConfig, models: &[ModelInfo]) -> String {
     doc
 }
 
-fn local_provider_doc(cfg: &ProviderConfig) -> String {
+fn runtime_provider_doc(cfg: &ProviderConfig) -> String {
     let mut doc = String::new();
     pushln(&mut doc, format!("`{}` LLM provider.", cfg.display_name));
     blank(&mut doc);
     pushln(&mut doc, format!("This provider accepts any model name at runtime (e.g. `{}:my-model`).", cfg.parser_name));
-    pushln(&mut doc, "No API key is required.");
+    if cfg.parser_name.ends_with("-compatible") {
+        pushln(&mut doc, format!("Set `url` and `apiKey` under `providers.{}`, or use `auth: none`.", cfg.parser_name));
+    } else {
+        pushln(&mut doc, "No API key is required.");
+    }
     doc
 }
 

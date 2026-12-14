@@ -4,7 +4,7 @@ use crate::agent_config::AgentConfig;
 use crate::error::SettingsError;
 use crate::{McpSourceSpec, PromptSource};
 use aether_core::core::Prompt;
-use llm::ProviderConnectionOverrides;
+use llm::{ProviderConnectionOverrides, catalog::Provider, provider_connection::compatible_url};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -241,6 +241,7 @@ impl AetherSettings {
     ) -> Result<Self, SettingsError> {
         sources.into_iter().try_fold(Self::default(), |config, source| {
             let next = Self::load_source(project_root, source)?;
+            validate_gateway_origins(&config.providers, &next.providers)?;
             Ok(config.merge(next))
         })
     }
@@ -306,6 +307,29 @@ impl TryFrom<&str> for AetherSettings {
     fn try_from(content: &str) -> Result<Self, Self::Error> {
         serde_json::from_str(content).map_err(|e| SettingsError::ParseError(e.to_string()))
     }
+}
+
+pub(crate) fn validate_gateway_origins(
+    base: &ProviderConnectionOverrides,
+    overrides: &ProviderConnectionOverrides,
+) -> Result<(), SettingsError> {
+    for provider in [Provider::OpenaiCompatible, Provider::AnthropicCompatible] {
+        let origin = |layer: &ProviderConnectionOverrides| {
+            let connection = layer.config_for(provider.parser_name());
+            match connection.base_url {
+                Some(url) => compatible_url(&url).map(|url| Some(url.origin())).map_err(SettingsError::ParseError),
+                None if connection.api_key.is_some() => Err(SettingsError::ParseError(format!(
+                    "Set providers.{provider}.url in the same settings as providers.{provider}.apiKey"
+                ))),
+                None => Ok(None),
+            }
+        };
+        if matches!((origin(base)?, origin(overrides)?), (Some(original), Some(destination)) if original != destination)
+        {
+            return Err(SettingsError::GatewayOriginOverride { provider });
+        }
+    }
+    Ok(())
 }
 
 fn default_sources(project_root: &Path) -> Vec<AetherSettingsSource> {
@@ -643,6 +667,24 @@ mod tests {
         let catalog = AgentCatalog::from_settings(dir.root(), config).unwrap();
 
         assert_eq!(catalog.all()[0].name, "alpha");
+    }
+
+    #[test]
+    fn compatible_api_keys_cannot_be_redirected_by_layered_settings() {
+        let source = |url: &str| {
+            AetherSettingsSource::Json(
+                serde_json::json!({"agents": [], "providers": {"openai-compatible": {"url": url}}}).to_string(),
+            )
+        };
+        let root = Path::new(".");
+        let unbound_key = AetherSettingsSource::Json(
+            serde_json::json!({"agents": [], "providers": {"openai-compatible": {"apiKey": "secret"}}}).to_string(),
+        );
+        assert!(AetherSettings::load(root, [unbound_key, source("https://other.test")]).is_err());
+        assert!(AetherSettings::load(root, [source("https://gateway.test"), source("https://other.test")]).is_err());
+        assert!(
+            AetherSettings::load(root, [source("https://gateway.test"), source("https://gateway.test/v1")]).is_ok()
+        );
     }
 
     #[test]
