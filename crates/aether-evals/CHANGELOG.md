@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.6.12](https://github.com/contextbridge/aether/compare/aether-evals-v0.6.11...aether-evals-v0.6.12) - 2026-12-14
+
+### Other
+
+- Update models ([#758](https://github.com/contextbridge/aether/pull/758))
+
 ## [0.6.11](https://github.com/contextbridge/aether/compare/aether-evals-v0.6.10...aether-evals-v0.6.11) - 2026-12-14
 
 ### Other

@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.6.12](https://github.com/contextbridge/aether/compare/aether-project-v0.6.11...aether-project-v0.6.12) - 2026-12-14
+
+### Added
+
+- restrict available models per provider in Aether settings ([#760](https://github.com/contextbridge/aether/pull/760))
+
 ## [0.6.11](https://github.com/contextbridge/aether/compare/aether-project-v0.6.10...aether-project-v0.6.11) - 2026-12-14
 
 ### Added
