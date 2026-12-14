@@ -1105,19 +1105,21 @@ mod tests {
 
     #[tokio::test]
     async fn responses_send_each_enabled_effort_with_an_automatic_summary() {
-        for effort in ReasoningEffort::all().iter().filter(|effort| effort.is_enabled()) {
-            let model = LlmModel::all()
-                .iter()
-                .find(|model| {
-                    model.provider_enum() == Provider::Openai && model.effective_reasoning_levels().contains(effort)
-                })
-                .expect("OpenAI has a model supporting this effort");
-            let mut context = hello_context();
-            context.set_reasoning_effort(*effort);
+        let mut models = LlmModel::all()
+            .iter()
+            .filter(|model| model.provider_enum() == Provider::Openai && model.supports_reasoning())
+            .peekable();
+        models.peek().expect("OpenAI has a reasoning model");
 
-            let body = openai_request_body(&model.model_id(), &context).await;
+        for model in models {
+            for effort in model.effective_reasoning_levels().into_iter().filter(|effort| effort.is_enabled()) {
+                let mut context = hello_context();
+                context.set_reasoning_effort(effort);
 
-            assert_eq!(body["reasoning"], json!({ "effort": effort.as_str(), "summary": "auto" }));
+                let body = openai_request_body(&model.model_id(), &context).await;
+
+                assert_eq!(body["reasoning"], json!({ "effort": effort.as_str(), "summary": "auto" }), "{model}");
+            }
         }
     }
 

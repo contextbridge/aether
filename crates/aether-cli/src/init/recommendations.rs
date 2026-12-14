@@ -17,7 +17,7 @@ pub(super) fn recommended_for_provider(provider: Provider) -> Option<[ModelChoic
             [choice(CodexModel::Gpt55, Xhigh), choice(CodexModel::Gpt55, Medium), choice(CodexModel::Gpt6Luna, High)]
         }
         Provider::Openai => {
-            [choice(OpenaiModel::Gpt55, High), choice(OpenaiModel::Gpt55, Medium), choice(OpenaiModel::Gpt5Mini, High)]
+            [choice(OpenaiModel::Gpt55, High), choice(OpenaiModel::Gpt55, Medium), choice(OpenaiModel::Gpt54Mini, High)]
         }
         Provider::Anthropic => [ClaudeOpus47, ClaudeSonnet46, ClaudeHaiku45].map(|m| choice(m, High)),
         Provider::Bedrock => [AnthropicClaudeOpus47, AnthropicClaudeSonnet46, AnthropicClaudeHaiku4520251001V10]
