@@ -4,14 +4,49 @@ use aether_sessions::{SessionEvent, UserEvent};
 use agent_client_protocol::ErrorCode;
 use agent_client_protocol::schema::MaybeUndefined;
 use agent_client_protocol::v2::schema::{
-    CancelSessionNotification, CloseSessionRequest, ContentBlock, Cost, MessageId, PromptResponse, SessionId,
-    SessionUpdate, StateUpdate, StopReason, UsageUpdate,
+    CancelSessionNotification, CloseSessionRequest, ContentBlock, Cost, ImageContent, ListSessionsRequest, MessageId,
+    PromptRequest, PromptResponse, ResourceLink, SessionId, SessionUpdate, StateUpdate, StopReason, UsageUpdate,
 };
 use foxfire_acp::mcp_status::{McpServerStatus, McpServerStatusEntry};
 use llm::LlmResponse;
 use llm::testing::{FakeLlmProvider, llm_response, priced_model};
 use std::sync::Arc;
 use tokio::sync::Notify;
+
+#[tokio::test(flavor = "current_thread")]
+async fn resource_link_survives_live_echo_and_replay() -> TestResult {
+    AcpTestHarness::run(|mut harness| async move {
+        harness.append_stored_session("attachment", "2026-05-01T00:00:00Z");
+        let provider = FakeLlmProvider::new(vec![llm_response().text(&["reply"]).build()]);
+        let id = harness.session("attachment", provider).model("anthropic:claude-sonnet-4-6").insert().await;
+        let link = ContentBlock::ResourceLink(
+            ResourceLink::new("photo.png", "file:///uploads/123").mime_type("image/png").size(4096_u64),
+        );
+        let image = ContentBlock::Image(ImageContent::new("A".repeat(40 * 1024), "image/png"));
+        let blocks = vec![link, image];
+        let response =
+            harness.client_cx.send_request(PromptRequest::new(id.clone(), blocks.clone())).block_task().await?;
+        let live = harness.updates_until(&id, is_idle).await;
+        assert_eq!(stored_prompts(&harness, &id), ["[Resource: file:///uploads/123]"]);
+
+        harness.client_cx.send_request(CloseSessionRequest::new(id.clone())).block_task().await?;
+        let listed = harness.client_cx.send_request(ListSessionsRequest::new()).block_task().await?;
+        assert_eq!(listed.sessions[0].title.as_deref(), Some("[Resource: file:///uploads/123]"));
+        harness.resume_with_replay(&id).await;
+        let replay = harness.updates_until(&id, |update| matches!(update, SessionUpdate::AgentMessage(_))).await;
+
+        for updates in [live, replay] {
+            let Some(SessionUpdate::UserMessage(message)) =
+                updates.iter().find(|update| is_user_message(update, &response.message_id))
+            else {
+                panic!("missing user message: {updates:?}");
+            };
+            assert_eq!(message.content.value().unwrap(), &blocks);
+        }
+        Ok(())
+    })
+    .await
+}
 
 #[tokio::test(flavor = "current_thread")]
 async fn cancel_during_mcp_prompt_expansion_does_not_wait_for_the_server() {

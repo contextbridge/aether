@@ -1,4 +1,6 @@
 use aether_core::events::{AgentEvent, ContextEvent, LlmCallOutcome, MessageEvent, ModelEvent, ToolEvent, TurnEvent};
+use agent_client_protocol::v2::schema as acp;
+use foxfire_acp::content::map_content_blocks_to_text;
 use llm::{ContentBlock, MessageId};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -20,9 +22,42 @@ pub enum UserEvent {
     Message {
         message_id: MessageId,
         content: Vec<ContentBlock>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        display_content: Option<Vec<ContentBlock>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        /// Missing blocks reuse the model content at the same position.
+        display_content: Vec<Option<acp::ContentBlock>>,
     },
+}
+
+impl UserEvent {
+    pub fn message(message_id: MessageId, content: Vec<ContentBlock>, display: &[acp::ContentBlock]) -> Self {
+        let overrides: Vec<_> = display
+            .iter()
+            .enumerate()
+            .map(|(index, block)| {
+                let matches = content.get(index).is_some_and(|model| matches_content_block(model, block));
+                (!matches).then(|| block.clone())
+            })
+            .collect();
+        let display_content = if overrides.len() != content.len() || overrides.iter().any(Option::is_some) {
+            overrides
+        } else {
+            Vec::new()
+        };
+        Self::Message { message_id, content, display_content }
+    }
+
+    pub fn display_blocks(&self) -> Vec<acp::ContentBlock> {
+        match self {
+            Self::Message { content, display_content, .. } if display_content.is_empty() => {
+                content.iter().map(llm_to_acp_block).collect()
+            }
+            Self::Message { content, display_content, .. } => display_content
+                .iter()
+                .enumerate()
+                .filter_map(|(index, block)| block.clone().or_else(|| content.get(index).map(llm_to_acp_block)))
+                .collect(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -51,7 +86,23 @@ impl SessionEvent {
     pub fn user_content(&self) -> Option<String> {
         match self {
             Self::User(UserEvent::Message { content, display_content, .. }) => {
-                let text = ContentBlock::join_text(display_content.as_deref().unwrap_or(content));
+                let text = if display_content.is_empty() {
+                    ContentBlock::join_text(content)
+                } else {
+                    display_content
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, block)| match block {
+                            Some(acp::ContentBlock::Image(_) | acp::ContentBlock::Audio(_)) => None,
+                            Some(block) => Some(map_content_blocks_to_text(std::slice::from_ref(block))),
+                            None => match content.get(index) {
+                                Some(ContentBlock::Text { text }) => Some(text.clone()),
+                                _ => None,
+                            },
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                };
                 (!text.is_empty()).then_some(text)
             }
             Self::Agent(_) | Self::Control(_) => None,
@@ -134,5 +185,39 @@ fn is_persisted(event: &AgentEvent) -> bool {
             | TurnEvent::LlmCallStarted { .. }
             | TurnEvent::LlmCallEnded { outcome: LlmCallOutcome::Completed { .. } | LlmCallOutcome::Cancelled, .. },
         ) => false,
+    }
+}
+
+fn llm_to_acp_block(block: &ContentBlock) -> acp::ContentBlock {
+    match block {
+        ContentBlock::Text { text } => acp::ContentBlock::from(text.clone()),
+        ContentBlock::Image { data, mime_type } => {
+            acp::ContentBlock::Image(acp::ImageContent::new(data.clone(), mime_type.clone()))
+        }
+        ContentBlock::Audio { data, mime_type } => {
+            acp::ContentBlock::Audio(acp::AudioContent::new(data.clone(), mime_type.clone()))
+        }
+    }
+}
+
+fn matches_content_block(content: &ContentBlock, display: &acp::ContentBlock) -> bool {
+    match (content, display) {
+        (ContentBlock::Text { text }, acp::ContentBlock::Text(display)) => {
+            display.text == *text && display.annotations.is_none() && display.meta.is_none()
+        }
+        (ContentBlock::Image { data, mime_type }, acp::ContentBlock::Image(display)) => {
+            display.data == *data
+                && display.mime_type.as_ref() == mime_type
+                && display.uri.is_none()
+                && display.annotations.is_none()
+                && display.meta.is_none()
+        }
+        (ContentBlock::Audio { data, mime_type }, acp::ContentBlock::Audio(display)) => {
+            display.data == *data
+                && display.mime_type.as_ref() == mime_type
+                && display.annotations.is_none()
+                && display.meta.is_none()
+        }
+        _ => false,
     }
 }

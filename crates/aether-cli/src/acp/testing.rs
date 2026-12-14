@@ -550,7 +550,7 @@ impl AcpTestHarness {
             &SessionEvent::User(UserEvent::Message {
                 message_id: llm::MessageId::new(),
                 content: blocks,
-                display_content: None,
+                display_content: Vec::new(),
             }),
         );
     }

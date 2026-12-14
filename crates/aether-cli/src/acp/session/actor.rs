@@ -58,7 +58,7 @@ const ELICITATION_CHANNEL_CAPACITY: usize = 32;
 pub(crate) enum SessionCommand {
     Prompt {
         content: Vec<ContentBlock>,
-        display_content: Vec<ContentBlock>,
+        display_content: Vec<acp::ContentBlock>,
         client_connection: ClientConnection,
     },
     Cancel,
@@ -481,7 +481,7 @@ impl SessionActor {
     async fn start_prompt(
         &mut self,
         content: Vec<ContentBlock>,
-        display_content: Vec<ContentBlock>,
+        display_content: Vec<acp::ContentBlock>,
         responder: ClientConnection,
     ) {
         let idle = self.prompts.is_idle();

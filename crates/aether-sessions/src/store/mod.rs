@@ -14,8 +14,7 @@ use utils::fs::{append_line, write_atomic};
 use utils::path::aether_home;
 
 use crate::error::SessionStoreError;
-use crate::{SessionEvent, SessionLog, SessionLogEntry, SessionMeta, UserEvent};
-use llm::ContentBlock;
+use crate::{SessionEvent, SessionLog, SessionLogEntry, SessionMeta};
 use prompt_history::PromptHistoryIndex;
 
 const PROMPT_HISTORY_FILE: &str = "prompt-history.jsonl";
@@ -242,9 +241,7 @@ struct SessionLogScan {
 fn read_session_summary(path: &Path) -> Result<(SessionSummary, usize), SessionStoreError> {
     let scan = read_bounded_session(path, ScanLimits::SUMMARY)?;
     let title = scan.events.iter().find_map(|event| match event {
-        SessionEvent::User(UserEvent::Message { content, display_content, .. }) => {
-            Some(extract_title(display_content.as_deref().unwrap_or(content)))
-        }
+        SessionEvent::User(_) => Some(prompt_title(event.user_content().as_deref())),
         _ => None,
     });
     Ok((SessionSummary { meta: scan.meta, title }, scan.malformed_lines))
@@ -270,9 +267,8 @@ fn read_session_preview(path: &Path, limits: ScanLimits) -> Result<SessionPrevie
 
     for event in scan.events {
         match event {
-            SessionEvent::User(UserEvent::Message { content, display_content, .. }) => {
-                let text = ContentBlock::join_text(display_content.as_deref().unwrap_or(&content));
-                let text = if text.is_empty() { "[media prompt]".to_string() } else { text };
+            SessionEvent::User(_) => {
+                let text = event.user_content().unwrap_or_else(|| "[media prompt]".to_string());
                 if !push_preview_turn(&mut transcript, SessionPreviewRole::User, &text) {
                     truncated = true;
                 }
@@ -342,8 +338,4 @@ fn push_preview_turn(transcript: &mut Vec<SessionPreviewTurn>, role: SessionPrev
     }
     transcript.push(SessionPreviewTurn { role, text: truncate_title(text) });
     true
-}
-
-fn extract_title(content: &[ContentBlock]) -> String {
-    prompt_title(ContentBlock::first_text(content))
 }
