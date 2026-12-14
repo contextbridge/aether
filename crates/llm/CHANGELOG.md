@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.10.11](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.10...aether-llm-v0.10.11) - 2026-12-14
+
+### Fixed
+
+- *(llm)* route US Bedrock GPT-6.3 profiles through Responses ([#762](https://github.com/contextbridge/aether/pull/762))
+
 ## [0.10.10](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.9...aether-llm-v0.10.10) - 2026-12-14
 
 ### Added
