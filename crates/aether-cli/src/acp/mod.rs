@@ -196,7 +196,10 @@ fn create_acp_state(args: AcpArgs, cwd: &Path, hooks: SessionHooks) -> Result<Ac
         }
     };
 
+    let mut providers = settings.providers;
+    providers.merge(config.provider_connections.clone());
     Ok(AcpState::new(AcpStateConfig {
+        providers,
         session_store: Arc::new(SessionStore::new().map_err(AcpRunError::SessionStore)?),
         workspace_manager: Arc::new(WorkspaceManager::new().map_err(AcpRunError::WorkspaceManager)?),
         oauth_credential_store: oauth_credential_store_from_config(settings.credentials_store)?,

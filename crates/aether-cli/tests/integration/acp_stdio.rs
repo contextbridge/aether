@@ -104,9 +104,9 @@ fn session_filters_catalog_models_and_offers_configured_compatible_models() -> T
         "credentialsStore": {"type":"memory"},
         "providers": {
             "bedrock": {"models":["anthropic.claude-sonnet-4-5-20250929-v1:0"]},
-            "anthropic": {"models":[]},
-            "openai-compatible": {"url":"http://localhost:8000/v1", "auth":"none"},
-            "anthropic-compatible": {"url":"http://localhost:8000", "auth":"none"}
+            "anthropic": {"idleTimeoutSecs":90},
+            "openai-compatible": {"models":["vendor/code"], "url":"http://localhost:8000/v1", "auth":"none"},
+            "anthropic-compatible": {"models":["vendor/plan"], "url":"http://localhost:8000", "auth":"none"}
         },
         "prompts":[{"type":"text", "text":"Help with code"}],
         "agents":[
@@ -123,6 +123,7 @@ fn session_filters_catalog_models_and_offers_configured_compatible_models() -> T
     agent.initialize()?;
     let session = agent.request("session/new", &json!({ "cwd": home.path(), "mcpServers": [] }))?;
     let options = session["configOptions"].to_string();
+    assert!(!options.contains("codex:") && !options.contains("__unavailable:"));
     assert!(options.contains("bedrock:anthropic.claude-sonnet-4-5-20250929-v1:0"));
     assert_eq!(options.matches("bedrock:").count(), 1);
     assert!(!options.contains("anthropic:") && !options.contains("__unavailable:anthropic"));
@@ -135,5 +136,33 @@ fn session_filters_catalog_models_and_offers_configured_compatible_models() -> T
     });
     let error = agent.request("session/set_config_option", &change).unwrap_err();
     assert!(error.to_string().contains("providers.bedrock.models"), "{error}");
+    Ok(())
+}
+
+#[test]
+fn bedrock_only_allowlist_hides_other_providers_even_with_credentials() -> TestResult {
+    let home = tempfile::tempdir()?;
+    let settings = json!({
+        "credentialsStore": {"type":"memory"},
+        "providers": {"bedrock":{"models":["us.openai.gpt-6.3-astra", "us.openai.gpt-6-luna"]}},
+        "agents": []
+    });
+    let mut agent = AcpProcess::builder()
+        .log_dir(home.path())
+        .env("AETHER_HOME", home.path())
+        .env("AWS_REGION", "us-west-2")
+        .env("ANTHROPIC_API_KEY", "test-key")
+        .settings_json(&settings.to_string())
+        .spawn()?;
+    let init: agent_client_protocol::v2::schema::InitializeResponse = serde_json::from_value(agent.initialize()?)?;
+    assert_eq!(init.auth_methods, []);
+    let status = agent.request("auth/status", &json!({}))?;
+    assert!(!status.to_string().contains("Anthropic"));
+    let session = agent.request("session/new", &json!({ "cwd": home.path(), "mcpServers": [] }))?;
+    let model = session["configOptions"].as_array().unwrap().iter().find(|opt| opt["configId"] == "model").unwrap();
+    let mut ids: Vec<_> =
+        model["options"].as_array().unwrap().iter().map(|opt| opt["value"].as_str().unwrap()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["bedrock:us.openai.gpt-6-luna", "bedrock:us.openai.gpt-6.3-astra"]);
     Ok(())
 }
