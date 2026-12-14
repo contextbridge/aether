@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.10.9](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.8...aether-llm-v0.10.9) - 2026-12-14
+
+### Added
+
+- *(cli)* clarify credential checks and onboard OpenAI and Anthropic compatible endpoints ([#753](https://github.com/contextbridge/aether/pull/753))
+
 ## [0.10.8](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.7...aether-llm-v0.10.8) - 2026-12-11
 
 ### Added

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.11](https://github.com/contextbridge/aether/compare/aether-sessions-v0.4.10...aether-sessions-v0.4.11) - 2026-12-14
+
+### Other
+
+- updated the following local packages: aether-llm, aether-agent-core
+
 ## [0.4.10](https://github.com/contextbridge/aether/compare/aether-sessions-v0.4.9...aether-sessions-v0.4.10) - 2026-12-11
 
 ### Other
