@@ -1,26 +1,25 @@
 use aether_auth::OAuthCredentialStorage;
-use aether_core::agent_spec::AgentSpec;
 use aether_core::core::{AgentDeps, SubAgentSessions};
 use aether_core::events::DynObserverFactory;
 use aether_project::AgentCatalog;
 use aether_sessions::model::{SessionEvent, SessionMeta, last_agent_from_events};
 use agent_client_protocol::v2::schema::{self as acp, NewSessionRequest, ResumeSessionRequest, SessionId};
 use agent_client_protocol::{Client, ConnectionTo, Error};
+use llm::ProviderConnectionOverrides;
 use llm::catalog::{LlmModel, ModelSpec, get_local_models};
 use llm::types::IsoString;
-use llm::{ProviderConnectionOverrides, ReasoningEffort};
 use mcp_utils::model::ElicitationCapability;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use tokio::sync::OnceCell;
-use tracing::{error, info, warn};
+use tracing::{error, info};
 
 use super::actor::SessionActorInit;
 use super::agent_key::AgentKey;
 use super::agents::SessionAgents;
 use super::config::SessionConfigState;
 use super::hooks::SessionHooks;
-use super::model::{Modes, pick_default_model};
+use super::model::{Modes, parse_available_spec, pick_default_model};
 use super::runtime::{ProductionRuntimeFactory, RuntimeFactory};
 use crate::resolve::{InitialSessionSelection, resolve_agent_from_catalog};
 use crate::settings_args::SettingsSourceArgs;
@@ -89,11 +88,7 @@ impl SessionFactory {
         let session_id = uuid::Uuid::new_v4().to_string();
 
         let mut mode_catalog = self.load_mode_catalog(&cwd).await?;
-        let default_model = pick_default_model(&mode_catalog.available).cloned().ok_or_else(|| {
-            error!("No models available — set an API key env var (e.g. ANTHROPIC_API_KEY)");
-            Error::internal_error()
-        })?;
-        let resolved = self.resolve_new_session(&mut mode_catalog, &default_model)?;
+        let resolved = mode_catalog.start(&self.config.initial_selection)?;
 
         let meta = SessionMeta {
             session_id: session_id.clone(),
@@ -141,7 +136,11 @@ impl SessionFactory {
         })?;
 
         let mut mode_catalog = self.load_mode_catalog(&cwd).await?;
-        let resolved = resolve_loaded_session(&mut mode_catalog, &meta, &events)?;
+        let selection = match last_agent_from_events(meta.selected_mode, &events) {
+            Some(name) => InitialSessionSelection::Agent(name),
+            None => InitialSessionSelection::Model { model: meta.model, reasoning_effort: None },
+        };
+        let resolved = mode_catalog.resolve(&selection)?;
         Ok(self.prepare_session(session_id, cwd, mcp_servers, mode_catalog, resolved, events, replay, Some(cx)))
     }
 
@@ -195,46 +194,6 @@ impl SessionFactory {
         }
     }
 
-    fn resolve_new_session(
-        &self,
-        mode_catalog: &mut SessionModeCatalog,
-        default_model: &LlmModel,
-    ) -> Result<ResolvedSession, Error> {
-        let selection = match &self.config.initial_selection {
-            InitialSessionSelection::Agent(agent) => {
-                if !mode_catalog.modes.iter().any(|mode| mode.name == *agent) {
-                    warn!("Unknown or unavailable agent `{agent}` requested via --agent");
-                    return Err(Error::invalid_params());
-                }
-                self.config.initial_selection.clone()
-            }
-            InitialSessionSelection::Model { model, reasoning_effort } => {
-                let model = parse_available_model(model, &mode_catalog.available)?;
-                InitialSessionSelection::Model { model: model.to_string(), reasoning_effort: *reasoning_effort }
-            }
-            InitialSessionSelection::Default if mode_catalog.specs.catalog().default_agent().is_none() => {
-                InitialSessionSelection::Model { model: default_model.to_string(), reasoning_effort: None }
-            }
-            InitialSessionSelection::Default => self.config.initial_selection.clone(),
-        };
-
-        let selected =
-            resolve_agent_from_catalog(mode_catalog.specs.catalog().clone(), &selection).map_err(|error| {
-                warn!("Failed to resolve initial agent: {error}");
-                Error::invalid_params()
-            })?;
-
-        if selected.spec.name == "__default__" {
-            Ok(resolve_model_spec_session(mode_catalog, selected.spec))
-        } else {
-            if !mode_catalog.modes.iter().any(|mode| mode.name == selected.spec.name) {
-                warn!("Configured default agent `{}` is unavailable", selected.spec.name);
-                return Err(Error::invalid_params());
-            }
-            resolve_named_session(mode_catalog, &selected.spec.name)
-        }
-    }
-
     async fn load_mode_catalog(&self, cwd: &Path) -> Result<SessionModeCatalog, Error> {
         let catalog = self
             .config
@@ -272,86 +231,37 @@ struct ResolvedSession {
     config: SessionConfigState,
 }
 
-fn resolve_loaded_session(
-    mode_catalog: &mut SessionModeCatalog,
-    meta: &SessionMeta,
-    events: &[SessionEvent],
-) -> Result<ResolvedSession, Error> {
-    if let Some(name) = last_agent_from_events(meta.selected_mode.clone(), events).as_deref() {
-        return resolve_named_session(mode_catalog, name);
+impl SessionModeCatalog {
+    fn start(&mut self, selection: &InitialSessionSelection) -> Result<ResolvedSession, Error> {
+        let catalog = self.specs.catalog();
+        if matches!(selection, InitialSessionSelection::Default) && catalog.default_agent().is_none() {
+            let model = pick_default_model(&self.available, catalog.provider_connections()).ok_or_else(|| {
+                Error::invalid_params().data("No models available. Check credentials and provider model lists.")
+            })?;
+            return self.resolve(&InitialSessionSelection::Model { model: model.to_string(), reasoning_effort: None });
+        }
+        let resolved = self.resolve(selection)?;
+        if parse_available_spec(&self.available, &resolved.config.active_model).is_none() {
+            return Err(Error::invalid_params().data(format!("Unavailable model `{}`", resolved.config.active_model)));
+        }
+        Ok(resolved)
     }
 
-    let parsed_model: LlmModel = meta.model.parse().map_err(|e: String| {
-        error!("Failed to parse restored model '{}': {e}", meta.model);
-        Error::invalid_params()
-    })?;
-    Ok(resolve_model_session(mode_catalog, &parsed_model, None))
-}
-
-fn resolve_model_spec_session(mode_catalog: &mut SessionModeCatalog, spec: AgentSpec) -> ResolvedSession {
-    let config = SessionConfigState::with_selection(spec.model.clone(), None, spec.reasoning_effort);
-    mode_catalog.specs.set_default(spec);
-    ResolvedSession { active_agent: AgentKey::Default, config }
-}
-
-fn resolve_model_session(
-    mode_catalog: &mut SessionModeCatalog,
-    model: &LlmModel,
-    reasoning_effort: Option<ReasoningEffort>,
-) -> ResolvedSession {
-    let spec = mode_catalog.specs.catalog().default_spec(model, reasoning_effort);
-    resolve_model_spec_session(mode_catalog, spec)
-}
-
-fn resolve_named_session(mode_catalog: &SessionModeCatalog, name: &str) -> Result<ResolvedSession, Error> {
-    let spec = mode_catalog.specs.get(&AgentKey::Named(name.to_owned())).ok_or_else(|| {
-        error!("Failed to resolve runtime inputs for mode '{name}'");
-        Error::invalid_params()
-    })?;
-    let config = SessionConfigState::with_selection(spec.model.clone(), Some(name.to_string()), spec.reasoning_effort);
-    Ok(ResolvedSession { active_agent: AgentKey::Named(name.to_string()), config })
-}
-
-fn parse_available_model(model: &str, available: &[LlmModel]) -> Result<LlmModel, Error> {
-    let parsed = model.parse().map_err(|e: String| {
-        warn!("Failed to parse --model `{model}`: {e}");
-        Error::invalid_params()
-    })?;
-
-    if available.contains(&parsed) {
-        Ok(parsed)
-    } else {
-        warn!("Requested model `{model}` is not available");
-        Err(Error::invalid_params())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SONNET: &str = "anthropic:claude-sonnet-4-6";
-    const DEEPSEEK: &str = "deepseek:deepseek-v4-flash";
-    const BEDROCK_ARN_AS_MODEL_REJECTED: &str =
-        "bedrock:arn:aws:bedrock:us-west-2:000000000000:application-inference-profile/000000000000";
-
-    #[test]
-    fn parse_available_model_rejects_bedrock_inference_profile_arn() {
-        let available: Vec<LlmModel> = Vec::new();
-        let error = parse_available_model(BEDROCK_ARN_AS_MODEL_REJECTED, &available).unwrap_err();
-        assert_eq!(error, Error::invalid_params());
-    }
-
-    #[test]
-    fn parse_available_model_rejects_unknown_catalog_model() {
-        let available: Vec<LlmModel> = vec![DEEPSEEK.parse().unwrap()];
-        assert!(parse_available_model(SONNET, &available).is_err());
-    }
-
-    #[test]
-    fn parse_available_model_accepts_catalog_model_when_present() {
-        let sonnet: LlmModel = SONNET.parse().unwrap();
-        let available = vec![sonnet.clone()];
-        assert_eq!(parse_available_model(SONNET, &available).unwrap(), sonnet);
+    fn resolve(&mut self, selection: &InitialSessionSelection) -> Result<ResolvedSession, Error> {
+        let spec = resolve_agent_from_catalog(self.specs.catalog(), selection)
+            .map_err(|error| Error::invalid_params().data(error.to_string()))?;
+        let active_agent = if spec.name == "__default__" {
+            AgentKey::Default
+        } else if spec.exposure.user_invocable {
+            AgentKey::Named(spec.name.clone())
+        } else {
+            return Err(Error::invalid_params());
+        };
+        let config =
+            SessionConfigState::with_selection(spec.model.clone(), active_agent.agent_name(), spec.reasoning_effort);
+        if active_agent == AgentKey::Default {
+            self.specs.set_default(spec);
+        }
+        Ok(ResolvedSession { active_agent, config })
     }
 }

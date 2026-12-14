@@ -75,6 +75,7 @@ impl ModelProviderParser {
         models_str: &str,
         connections: &ProviderConnectionOverrides,
     ) -> Result<(Box<dyn StreamingModelProvider>, LlmModel)> {
+        connections.validate_models(models_str).map_err(LlmError::InvalidModelSpec)?;
         let provider_model_pairs: Vec<&str> = models_str.split(',').map(str::trim).collect();
         if provider_model_pairs.is_empty() {
             return Err(LlmError::EmptyModelSpec);
@@ -281,6 +282,16 @@ mod tests {
         };
 
         assert!(error.contains("providers.bedrock.inferenceProfileArn"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn provider_models_rejects_excluded_alloy_member_before_connecting() {
+        let connections = serde_json::from_str(r#"{"bedrock":{"models":[]}}"#).unwrap();
+        let spec = "anthropic:claude-sonnet-4-6,bedrock:anthropic.claude-sonnet-4-5-20250929-v1:0";
+        let Err(error) = ModelProviderParser::default().parse(spec, &connections).await else {
+            panic!("excluded Bedrock model was accepted");
+        };
+        assert!(error.to_string().contains("providers.bedrock.models"));
     }
 
     #[tokio::test]

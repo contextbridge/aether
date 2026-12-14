@@ -46,6 +46,9 @@ pub struct ProviderConnectionConfig {
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProviderConnectionOverride {
+    /// Allowed catalog IDs without the provider prefix. Omit for all models, or use [] for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models: Option<Vec<String>>,
     /// Base URL override for the provider's API endpoint.
     #[serde(default, rename = "url", skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
@@ -147,6 +150,7 @@ impl ProviderConnectionOverride {
     pub fn merge(&mut self, overrides: Self) {
         let base = std::mem::take(self);
         *self = Self {
+            models: overrides.models.or(base.models),
             base_url: overrides.base_url.or(base.base_url),
             api_key: overrides.api_key.or(base.api_key),
             auth_mode: overrides.auth_mode.or(base.auth_mode),
@@ -173,6 +177,21 @@ impl ProviderConnectionOverrides {
         }
     }
 
+    pub fn allows_model(&self, model: &crate::catalog::LlmModel) -> bool {
+        self.allows_id(model.provider(), &model.model_id())
+    }
+
+    pub fn validate_models(&self, spec: &str) -> Result<(), String> {
+        for pair in spec.split(',').map(str::trim) {
+            if let Some((provider, id)) = pair.split_once(':')
+                && !self.allows_id(provider, id)
+            {
+                return Err(format!("Model `{pair}` is not allowed by providers.{provider}.models"));
+            }
+        }
+        Ok(())
+    }
+
     pub fn config_for(&self, provider: &str) -> ProviderConnectionConfig {
         self.providers.get(provider).cloned().map_or_default(ProviderConnectionConfig::from_override)
     }
@@ -180,11 +199,27 @@ impl ProviderConnectionOverrides {
     pub fn into_inner(self) -> BTreeMap<String, ProviderConnectionOverride> {
         self.providers
     }
+
+    fn allows_id(&self, provider: &str, id: &str) -> bool {
+        self.providers.get(provider).and_then(|p| p.models.as_ref()).is_none_or(|ids| ids.iter().any(|m| m == id))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_models_are_replaced_only_when_specified() {
+        let mut providers: ProviderConnectionOverrides =
+            serde_json::from_str(r#"{"anthropic":{"models":["claude-sonnet-4-6"]}}"#).unwrap();
+        providers.merge(serde_json::from_str(r#"{"anthropic":{"idleTimeoutSecs":90}}"#).unwrap());
+        let sonnet = "anthropic:claude-sonnet-4-6".parse().unwrap();
+        assert!(providers.allows_model(&sonnet));
+        assert!(!providers.allows_model(&"anthropic:claude-opus-4-6".parse().unwrap()));
+        providers.merge(serde_json::from_str(r#"{"anthropic":{"models":[]}}"#).unwrap());
+        assert!(!providers.allows_model(&sonnet));
+    }
 
     #[test]
     fn deserializes_and_merges_request_model() {

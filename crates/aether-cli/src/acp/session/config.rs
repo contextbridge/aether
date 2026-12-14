@@ -1,4 +1,5 @@
 use aether_auth::OAuthCredentialStorage;
+use aether_project::AgentCatalog;
 use agent_client_protocol::Error;
 use agent_client_protocol::v2::schema::SessionConfigOption;
 use llm::ReasoningEffort;
@@ -35,18 +36,29 @@ pub(crate) struct SessionConfigState {
 }
 
 impl SessionConfigState {
+    pub(crate) fn providers<'a>(&self, catalog: &'a AgentCatalog) -> &'a llm::ProviderConnectionOverrides {
+        self.selected_mode
+            .as_deref()
+            .and_then(|name| catalog.get(name).ok())
+            .map_or_else(|| catalog.provider_connections(), |spec| &spec.provider_connections)
+    }
+
     pub(crate) fn config_options(
         &self,
         modes: &Modes,
         available: &[LlmModel],
+        catalog: &AgentCatalog,
         credential_store: &dyn OAuthCredentialStorage,
     ) -> Vec<SessionConfigOption> {
+        let providers = self.providers(catalog);
+        let mut choices = get_all_models(available);
+        choices.retain(|model| providers.allows_model(model));
         modes.config_options(
             available,
             self.selected_mode.as_deref(),
             &self.effective_model(modes),
             self.reasoning_effort,
-            &get_all_models(available),
+            &choices,
             credential_store,
         )
     }

@@ -278,8 +278,12 @@ impl AcpState {
         active: &mut ActiveSession<'_>,
         init: SessionActorInit,
     ) -> Result<(Vec<acp::SessionConfigOption>, mpsc::Sender<SessionCommand>), Error> {
-        let config_options =
-            init.config.config_options(&init.modes, &init.available, init.oauth_credential_store.as_ref());
+        let config_options = init.config.config_options(
+            &init.modes,
+            &init.available,
+            init.specs.catalog(),
+            init.oauth_credential_store.as_ref(),
+        );
         let session_id = init.session_id.clone();
         let commands = active.replace(session_id, SessionActor::spawn(init)).await.map_err(|e| {
             error!("Failed to start session actor: {e}");
