@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.15](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.14...aether-agent-cli-v0.10.15) - 2026-12-14
+
+### Fixed
+
+- preserve ACP ResourceLink blocks in echo and replay ([#769](https://github.com/contextbridge/aether/pull/769))
+
 ## [0.10.14](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.13...aether-agent-cli-v0.10.14) - 2026-12-14
 
 ### Fixed

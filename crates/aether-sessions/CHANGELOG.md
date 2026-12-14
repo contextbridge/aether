@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.15](https://github.com/contextbridge/aether/compare/aether-sessions-v0.4.14...aether-sessions-v0.4.15) - 2026-12-14
+
+### Fixed
+
+- preserve ACP ResourceLink blocks in echo and replay ([#769](https://github.com/contextbridge/aether/pull/769))
+
 ## [0.4.14](https://github.com/contextbridge/aether/compare/aether-sessions-v0.4.13...aether-sessions-v0.4.14) - 2026-12-14
 
 ### Other

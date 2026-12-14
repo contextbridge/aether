@@ -39,7 +39,7 @@ dependencies = [
 
 [[package]]
 name = "aether-agent-cli"
-version = "0.10.14"
+version = "0.10.15"
 dependencies = [
  "aether-agent-cli",
  "aether-agent-core",
@@ -304,7 +304,7 @@ dependencies = [
 
 [[package]]
 name = "aether-schemas"
-version = "0.3.16"
+version = "0.3.17"
 dependencies = [
  "aether-agent-cli",
  "aether-agent-core",
@@ -326,7 +326,7 @@ dependencies = [
 
 [[package]]
 name = "aether-sessions"
-version = "0.4.14"
+version = "0.4.15"
 dependencies = [
  "aether-agent-core",
  "aether-llm",
