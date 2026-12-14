@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.10.12](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.11...aether-llm-v0.10.12) - 2026-12-14
+
+### Fixed
+
+- treat provider model lists as a single allowlist ([#764](https://github.com/contextbridge/aether/pull/764))
+
 ## [0.10.11](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.10...aether-llm-v0.10.11) - 2026-12-14
 
 ### Fixed
