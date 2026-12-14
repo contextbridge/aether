@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.11](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.10...aether-agent-cli-v0.10.11) - 2026-12-14
+
+### Added
+
+- *(cli)* clarify credential checks and onboard OpenAI and Anthropic compatible endpoints ([#753](https://github.com/contextbridge/aether/pull/753))
+
 ## [0.10.10](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.9...aether-agent-cli-v0.10.10) - 2026-12-11
 
 ### Other

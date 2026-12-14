@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.5](https://github.com/contextbridge/aether/compare/aether-llm-codegen-v0.3.4...aether-llm-codegen-v0.3.5) - 2026-12-14
+
+### Added
+
+- *(cli)* clarify credential checks and onboard OpenAI and Anthropic compatible endpoints ([#753](https://github.com/contextbridge/aether/pull/753))
+
 ## [0.3.4](https://github.com/contextbridge/aether/compare/aether-llm-codegen-v0.3.3...aether-llm-codegen-v0.3.4) - 2026-12-11
 
 ### Added
