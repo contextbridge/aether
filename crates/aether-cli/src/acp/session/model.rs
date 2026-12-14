@@ -139,6 +139,7 @@ impl Modes {
                 .iter()
                 .filter(|spec| spec.exposure.user_invocable)
                 .filter_map(|spec| {
+                    spec.provider_connections.validate_models(&spec.model).ok()?;
                     let model = spec.model.clone();
                     parse_available_spec(available, &model).map(|_| ValidatedMode {
                         name: spec.name.clone(),
@@ -203,8 +204,11 @@ impl Modes {
 
 /// Pick a default model from the available list.
 /// Prefers Claude Sonnet 4.6, then first available.
-pub(crate) fn pick_default_model(available: &[LlmModel]) -> Option<&LlmModel> {
-    available.iter().find(|m| m.model_id() == "claude-sonnet-4-6").or_else(|| available.first())
+pub(crate) fn pick_default_model<'a>(
+    available: &'a [LlmModel],
+    providers: &llm::ProviderConnectionOverrides,
+) -> Option<&'a LlmModel> {
+    available.iter().filter(|m| providers.allows_model(m)).min_by_key(|m| m.model_id() != "claude-sonnet-4-6")
 }
 
 pub(crate) fn get_all_models(discovered: &[LlmModel]) -> Vec<LlmModel> {
@@ -346,6 +350,8 @@ mod tests {
             ("anthropic:claude-sonnet-4-6", true),
             ("deepseek:deepseek-v4-flash", true),
             ("anthropic:not-real", false),
+            ("bedrock:anthropic.claude-haiku-4-5-20251001-v1:0", false),
+            ("bedrock:arn:aws:bedrock:us-west-2:000000000000:application-inference-profile/000000000000", false),
             ("mystery:some-model", false),
             ("anthropic:claude-sonnet-4-6,deepseek:deepseek-v4-flash", true),
             ("anthropic:claude-sonnet-4-6,mystery:nope", false),

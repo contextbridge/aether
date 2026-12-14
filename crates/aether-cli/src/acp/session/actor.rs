@@ -603,6 +603,12 @@ impl SessionActor {
     }
 
     async fn set_config(&mut self, setting: &ConfigSetting) -> Result<SetSessionConfigOptionResponse, Error> {
+        if let ConfigSetting::Model(value) = setting {
+            self.config
+                .providers(self.specs.catalog())
+                .validate_models(value)
+                .map_err(|message| Error::invalid_params().data(message))?;
+        }
         self.config.apply_config_change(&self.modes, &self.available, setting)?;
         if self.prompts.is_idle() {
             self.apply_deferred_agent_switch().await.map_err(|_| Error::internal_error())?;
@@ -611,7 +617,12 @@ impl SessionActor {
     }
 
     fn config_options(&self) -> Vec<acp::SessionConfigOption> {
-        self.config.config_options(&self.modes, &self.available, self.oauth_credential_store.as_ref())
+        self.config.config_options(
+            &self.modes,
+            &self.available,
+            self.specs.catalog(),
+            self.oauth_credential_store.as_ref(),
+        )
     }
 
     async fn apply_switch(&mut self, switch: Switch) -> Result<(), SessionError> {

@@ -63,13 +63,14 @@ pub(crate) fn resolve_agent_from_settings(
     selection: &InitialSessionSelection,
 ) -> Result<ResolvedAgentSelection, AgentSelectionError> {
     let catalog = AgentCatalog::from_settings_or_empty(cwd, settings)?.with_provider_connections(provider_connections);
-    resolve_agent_from_catalog(catalog, selection)
+    let spec = resolve_agent_from_catalog(&catalog, selection)?;
+    Ok(ResolvedAgentSelection { spec, catalog })
 }
 
 pub(crate) fn resolve_agent_from_catalog(
-    catalog: AgentCatalog,
+    catalog: &AgentCatalog,
     selection: &InitialSessionSelection,
-) -> Result<ResolvedAgentSelection, AgentSelectionError> {
+) -> Result<AgentSpec, AgentSelectionError> {
     let spec = match selection {
         InitialSessionSelection::Agent(name) => catalog.resolve(name).map_err(AgentSelectionError::Agent)?,
         InitialSessionSelection::Model { model, reasoning_effort } => {
@@ -81,7 +82,8 @@ pub(crate) fn resolve_agent_from_catalog(
         },
     };
 
-    Ok(ResolvedAgentSelection { spec, catalog })
+    spec.provider_connections.validate_models(&spec.model).map_err(AgentSelectionError::Model)?;
+    Ok(spec)
 }
 
 pub fn resolve_agent_spec(
@@ -90,5 +92,5 @@ pub fn resolve_agent_spec(
 ) -> Result<AgentSpec, crate::error::CliError> {
     let selection =
         agent_name.map_or(InitialSessionSelection::Default, |name| InitialSessionSelection::Agent(name.to_string()));
-    Ok(resolve_agent_from_catalog(catalog.clone(), &selection)?.spec)
+    Ok(resolve_agent_from_catalog(catalog, &selection)?)
 }

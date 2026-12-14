@@ -97,6 +97,10 @@ impl AgentCatalog {
         self.registry.all()
     }
 
+    pub fn provider_connections(&self) -> &ProviderConnectionOverrides {
+        &self.provider_connections
+    }
+
     pub fn selected_agent(&self) -> Option<&str> {
         self.selected_agent.as_deref()
     }

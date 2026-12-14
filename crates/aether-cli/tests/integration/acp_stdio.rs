@@ -98,11 +98,13 @@ fn assert_initialize_response(response: &Value) {
 }
 
 #[test]
-fn session_offers_configured_compatible_models_without_discovery() -> TestResult {
+fn session_filters_catalog_models_and_offers_configured_compatible_models() -> TestResult {
     let home = tempfile::tempdir()?;
     let settings = json!({
         "credentialsStore": {"type":"memory"},
         "providers": {
+            "bedrock": {"models":["anthropic.claude-sonnet-4-5-20250929-v1:0"]},
+            "anthropic": {"models":[]},
             "openai-compatible": {"url":"http://localhost:8000/v1", "auth":"none"},
             "anthropic-compatible": {"url":"http://localhost:8000", "auth":"none"}
         },
@@ -115,12 +117,23 @@ fn session_offers_configured_compatible_models_without_discovery() -> TestResult
     let mut agent = AcpProcess::builder()
         .log_dir(home.path())
         .env("AETHER_HOME", home.path())
+        .env("AWS_REGION", "us-west-2")
         .settings_json(&settings.to_string())
         .spawn()?;
     agent.initialize()?;
     let session = agent.request("session/new", &json!({ "cwd": home.path(), "mcpServers": [] }))?;
     let options = session["configOptions"].to_string();
+    assert!(options.contains("bedrock:anthropic.claude-sonnet-4-5-20250929-v1:0"));
+    assert_eq!(options.matches("bedrock:").count(), 1);
+    assert!(!options.contains("anthropic:") && !options.contains("__unavailable:anthropic"));
     assert!(options.contains("openai-compatible:vendor/code"));
     assert!(options.contains("anthropic-compatible:vendor/plan"));
+
+    let change = json!({
+        "sessionId": session["sessionId"], "configId": "model", "type": "id",
+        "value": "bedrock:anthropic.claude-haiku-4-5-20251001-v1:0"
+    });
+    let error = agent.request("session/set_config_option", &change).unwrap_err();
+    assert!(error.to_string().contains("providers.bedrock.models"), "{error}");
     Ok(())
 }
