@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.6](https://github.com/contextbridge/aether/compare/aether-llm-codegen-v0.3.5...aether-llm-codegen-v0.3.6) - 2026-12-14
+
+### Fixed
+
+- *(llm)* route US Bedrock GPT-6.3 profiles through Responses ([#762](https://github.com/contextbridge/aether/pull/762))
+
 ## [0.3.5](https://github.com/contextbridge/aether/compare/aether-llm-codegen-v0.3.4...aether-llm-codegen-v0.3.5) - 2026-12-14
 
 ### Added
