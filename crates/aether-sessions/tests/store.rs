@@ -3,6 +3,7 @@ use aether_sessions::testing::{
     user_message_with,
 };
 use aether_sessions::{ScanLimits, SessionStore, SessionStoreError, SessionSummary};
+use agent_client_protocol::v2::schema as acp;
 use foxfire_acp::aether::SessionPreviewRole;
 use llm::ContentBlock;
 use std::fs;
@@ -13,11 +14,11 @@ use std::path::{Path, PathBuf};
 fn compact_display_is_persisted_without_replacing_model_context() {
     let content = vec![ContentBlock::text("expanded instructions")];
     let id = llm::MessageId::new();
-    let event = aether_sessions::SessionEvent::User(aether_sessions::UserEvent::Message {
-        message_id: id.clone(),
-        content: content.clone(),
-        display_content: Some(vec![ContentBlock::text("/plan")]),
-    });
+    let event = aether_sessions::SessionEvent::User(aether_sessions::UserEvent::message(
+        id.clone(),
+        content.clone(),
+        &["/plan".into()],
+    ));
     let store = TestStore::new().session("display", std::slice::from_ref(&event));
     let (_, events) = store.store().load("display").unwrap();
     assert_eq!(events, vec![event]);
@@ -32,6 +33,37 @@ fn compact_display_is_persisted_without_replacing_model_context() {
     let preview = store.store().preview("display").unwrap();
     assert_eq!(preview.transcript[0].text, "/plan");
     assert_eq!(store.store().search_prompts("/plan", None).unwrap().results[0].prompt, "/plan");
+}
+
+#[test]
+fn display_blocks_without_text_are_described_in_titles_previews_and_history() {
+    let link = acp::ContentBlock::ResourceLink(acp::ResourceLink::new("photo.png", "file:///uploads/123"));
+    let image = ContentBlock::image("A".repeat(40 * 1024), "image/png");
+    let attachment = aether_sessions::SessionEvent::User(aether_sessions::UserEvent::message(
+        llm::MessageId::new(),
+        vec![ContentBlock::text("[Resource: file:///uploads/123]"), image.clone(), ContentBlock::text("describe this")],
+        &[
+            link,
+            acp::ContentBlock::Image(acp::ImageContent::new("A".repeat(40 * 1024), "image/png")),
+            "describe this".into(),
+        ],
+    ));
+    let store =
+        TestStore::new().session("attachment", &[attachment]).session("media", &[user_message_with(vec![image])]);
+
+    let title = |id: &str| {
+        store.store().list().into_iter().find(|session| session.meta.session_id == id).and_then(|session| session.title)
+    };
+    let preview = |id: &str| store.store().preview(id).unwrap().transcript[0].text.clone();
+    assert_eq!(title("attachment").as_deref(), Some("[Resource: file:///uploads/123]"));
+    assert_eq!(preview("attachment"), "[Resource: file:///uploads/123]");
+    assert_eq!(title("media").as_deref(), Some("Media prompt"));
+    assert_eq!(preview("media"), "[media prompt]");
+    let history = store.store().search_prompts("describe", None).unwrap().results;
+    assert_eq!(
+        history.iter().map(|result| result.prompt.as_str()).collect::<Vec<_>>(),
+        ["[Resource: file:///uploads/123]\ndescribe this"]
+    );
 }
 
 #[test]

@@ -3,10 +3,6 @@ use foxfire_acp::content::map_content_blocks_to_text;
 use llm::ContentBlock as LlmContentBlock;
 use std::slice;
 
-pub(crate) fn map_user_message(message_id: acp::MessageId, blocks: &[LlmContentBlock]) -> acp::UserMessage {
-    acp::UserMessage::new(message_id).content(blocks.iter().map(map_user_content_block).collect::<Vec<_>>())
-}
-
 pub(crate) fn map_acp_to_content_blocks(blocks: Vec<acp::ContentBlock>) -> Vec<LlmContentBlock> {
     blocks
         .into_iter()

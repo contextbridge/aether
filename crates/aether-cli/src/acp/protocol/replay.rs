@@ -2,10 +2,9 @@ use crate::acp::session::actor::SessionIo;
 use aether_core::events::{AgentEvent, CompactionId, ContextEvent};
 use aether_sessions::{SessionEvent, UserEvent};
 use agent_client_protocol::schema::MaybeUndefined;
-use agent_client_protocol::v2::schema::{CompactionStatus, CompactionUpdate, SessionUpdate};
+use agent_client_protocol::v2::schema::{CompactionStatus, CompactionUpdate, SessionUpdate, UserMessage};
 use std::collections::HashMap;
 
-use super::content::map_user_message;
 use super::events::{NotificationMode, map_agent_event_to_notification, project_agent_event};
 
 pub(crate) fn replay_to_client(events: &[SessionEvent], io: &SessionIo) {
@@ -38,11 +37,10 @@ pub(crate) fn replay_to_client(events: &[SessionEvent], io: &SessionIo) {
             continue;
         }
         match event {
-            SessionEvent::User(UserEvent::Message { message_id, content, display_content }) => {
-                io.send_update(SessionUpdate::UserMessage(map_user_message(
-                    message_id.as_str().into(),
-                    display_content.as_deref().unwrap_or(content),
-                )));
+            SessionEvent::User(user @ UserEvent::Message { message_id, .. }) => {
+                io.send_update(SessionUpdate::UserMessage(
+                    UserMessage::new(message_id.as_str()).content(user.display_blocks()),
+                ));
             }
             SessionEvent::Agent(message) => project_agent_event(message, NotificationMode::Replay, io),
             SessionEvent::Control(_) => {}
@@ -76,7 +74,7 @@ mod tests {
             let events = vec![
                 SessionEvent::User(UserEvent::Message {
                     message_id: "user".into(),
-                    display_content: None,
+                    display_content: Vec::new(),
                     content: vec![
                         llm::ContentBlock::text("hello"),
                         llm::ContentBlock::Image { data: "aW1n".into(), mime_type: "image/png".into() },

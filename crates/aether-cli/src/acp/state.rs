@@ -268,11 +268,10 @@ impl AcpState {
         let init = self.factory.prepare_new(request, None).await?;
         let session_id = init.session_id.clone();
         let (_, commands) = self.activate(&mut self.registry.lock().await, init).await?;
-        let content = vec![ContentBlock::text(prompt)];
         commands
             .send(SessionCommand::Prompt {
-                content: content.clone(),
-                display_content: content,
+                content: vec![ContentBlock::text(prompt.clone())],
+                display_content: vec![prompt.into()],
                 client_connection: ClientConnection::Detached,
             })
             .await
@@ -505,7 +504,7 @@ impl AcpState {
     pub(crate) async fn route_prompt(&self, args: PromptRequest, responder: Responder<PromptResponse>) {
         info!("Received prompt for session: {:?}", args.session_id);
         let session_id = args.session_id.0.to_string();
-        let display_content = map_acp_to_content_blocks(foxfire_acp::content::display_content_blocks(&args.prompt));
+        let display_content = foxfire_acp::content::display_content_blocks(&args.prompt);
         let content = map_acp_to_content_blocks(args.prompt);
         let command = SessionCommand::Prompt {
             content,

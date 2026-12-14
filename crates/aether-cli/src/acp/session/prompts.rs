@@ -1,5 +1,4 @@
 use super::actor::ClientConnection;
-use crate::acp::protocol::content::map_user_message;
 use aether_sessions::model::{SessionEvent, UserEvent};
 use agent_client_protocol::Error;
 use agent_client_protocol::v2::schema as acp;
@@ -25,7 +24,7 @@ pub(crate) struct SubmittedPrompt {
 
 struct PreparingPrompt {
     responder: ClientConnection,
-    display_content: Vec<ContentBlock>,
+    display_content: Vec<acp::ContentBlock>,
 }
 
 impl PromptQueue {
@@ -55,7 +54,7 @@ impl PromptQueue {
 
     pub(crate) fn prepare(
         &mut self,
-        display_content: Vec<ContentBlock>,
+        display_content: Vec<acp::ContentBlock>,
         responder: ClientConnection,
         expansion: BoxFuture<'static, Vec<ContentBlock>>,
     ) {
@@ -72,12 +71,8 @@ impl PromptQueue {
         let Some(PreparingPrompt { responder, display_content }) = self.preparing.remove(&message_id) else {
             return;
         };
-        let echo = map_user_message(message_id.to_string().into(), &display_content);
-        let event = SessionEvent::User(UserEvent::Message {
-            message_id: message_id.clone(),
-            display_content: (display_content != content).then_some(display_content),
-            content,
-        });
+        let event = SessionEvent::User(UserEvent::message(message_id.clone(), content, &display_content));
+        let echo = acp::UserMessage::new(message_id.as_str()).content(display_content);
         self.submitted.insert(message_id, SubmittedPrompt { responder, event, echo });
     }
 
