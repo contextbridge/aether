@@ -2597,7 +2597,7 @@ dependencies = [
  "clankerdiff-fingerprint",
  "nucleo-matcher",
  "rouge-syntax",
- "rouge-theme 0.12.0",
+ "rouge-theme",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6625,9 +6625,9 @@ dependencies = [
 
 [[package]]
 name = "rouge-markdown"
-version = "0.11.8"
+version = "0.11.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df97ebe894c1398bc16856f0dabad956b1f4f6a6b2f6621ab35eb71184ca53ed"
+checksum = "e4b014e233873b90d8c417b8031cf8c04c29c44fbee9477b9d1cd5a62cd6913c"
 dependencies = [
  "linkify",
  "pulldown-cmark",
@@ -6638,9 +6638,9 @@ dependencies = [
 
 [[package]]
 name = "rouge-syntax"
-version = "0.9.10"
+version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f02061f1b04c98414d595d33f2e02aa02e1ff96c5b2722f52ba0e7d6afb2af93"
+checksum = "3acfc9042415aa00e43e4e9962a6dd452616860cf03792afb1b1fec5557abe3b"
 dependencies = [
  "arborium-asm",
  "arborium-bash",
@@ -6705,7 +6705,7 @@ dependencies = [
  "arborium-zig",
  "arborium-zsh",
  "cc",
- "rouge-theme 0.13.0",
+ "rouge-theme",
  "serde",
  "thiserror 2.0.21",
  "tree-sitter",
@@ -6716,15 +6716,6 @@ name = "rouge-theme"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "380fa03200021264778e798c47474b511e89b8ffe354dc7d168005fe56e14129"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "rouge-theme"
-version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a426ea5907c1c41bbdc3748dbb01aa359c3842c5a47f2112dfbec86553f57cc0"
 dependencies = [
  "serde",
 ]
