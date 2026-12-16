@@ -64,6 +64,7 @@ impl UserEvent {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum SessionControlEvent {
     AgentSwitched { from: Option<String>, to: Option<String> },
+    ModelSelected { model: String, reasoning_effort: Option<llm::ReasoningEffort> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
