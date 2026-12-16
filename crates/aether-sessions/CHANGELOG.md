@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.18](https://github.com/contextbridge/aether/compare/aether-sessions-v0.4.17...aether-sessions-v0.4.18) - 2026-12-16
+
+### Other
+
+- update Cargo.toml dependencies
+
 ## [0.4.17](https://github.com/contextbridge/aether/compare/aether-sessions-v0.4.16...aether-sessions-v0.4.17) - 2026-12-16
 
 ### Other
