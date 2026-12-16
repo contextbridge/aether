@@ -2,7 +2,7 @@ use aether_auth::OAuthCredentialStorage;
 use aether_core::core::{AgentDeps, SubAgentSessions};
 use aether_core::events::DynObserverFactory;
 use aether_project::AgentCatalog;
-use aether_sessions::model::{SessionEvent, SessionMeta, last_agent_from_events};
+use aether_sessions::model::{SessionControlEvent, SessionEvent, SessionMeta, last_agent_from_events};
 use agent_client_protocol::v2::schema::{self as acp, NewSessionRequest, ResumeSessionRequest, SessionId};
 use agent_client_protocol::{Client, ConnectionTo, Error};
 use llm::ProviderConnectionOverrides;
@@ -140,7 +140,15 @@ impl SessionFactory {
             Some(name) => InitialSessionSelection::Agent(name),
             None => InitialSessionSelection::Model { model: meta.model, reasoning_effort: None },
         };
-        let resolved = mode_catalog.resolve(&selection)?;
+        let mut resolved = mode_catalog.resolve(&selection)?;
+        let config = &mut resolved.config;
+        let providers = config.providers(mode_catalog.specs.catalog());
+        if let Some(SessionEvent::Control(SessionControlEvent::ModelSelected { model, reasoning_effort })) =
+            events.iter().rfind(|event| matches!(event, SessionEvent::Control(_)))
+            && let Err(error) = config.select_model(providers, &mode_catalog.available, model, *reasoning_effort)
+        {
+            tracing::warn!(%model, %error, "Cannot restore saved model; using the session default");
+        }
         Ok(self.prepare_session(session_id, cwd, mcp_servers, mode_catalog, resolved, events, replay, Some(cx)))
     }
 

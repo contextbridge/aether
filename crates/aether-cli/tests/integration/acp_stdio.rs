@@ -142,18 +142,7 @@ fn session_filters_catalog_models_and_offers_configured_compatible_models() -> T
 #[test]
 fn bedrock_only_allowlist_hides_other_providers_even_with_credentials() -> TestResult {
     let home = tempfile::tempdir()?;
-    let settings = json!({
-        "credentialsStore": {"type":"memory"},
-        "providers": {"bedrock":{"models":["us.openai.gpt-6.3-astra", "us.openai.gpt-6-luna"]}},
-        "agents": []
-    });
-    let mut agent = AcpProcess::builder()
-        .log_dir(home.path())
-        .env("AETHER_HOME", home.path())
-        .env("AWS_REGION", "us-west-2")
-        .env("ANTHROPIC_API_KEY", "test-key")
-        .settings_json(&settings.to_string())
-        .spawn()?;
+    let mut agent = bedrock_agent(home.path()).env("ANTHROPIC_API_KEY", "test-key").spawn()?;
     let init: agent_client_protocol::v2::schema::InitializeResponse = serde_json::from_value(agent.initialize()?)?;
     assert_eq!(init.auth_methods, []);
     let status = agent.request("auth/status", &json!({}))?;
@@ -165,4 +154,50 @@ fn bedrock_only_allowlist_hides_other_providers_even_with_credentials() -> TestR
     ids.sort_unstable();
     assert_eq!(ids, ["bedrock:us.openai.gpt-6-luna", "bedrock:us.openai.gpt-6.3-astra"]);
     Ok(())
+}
+
+#[test]
+fn cold_resume_preserves_model_and_effort_without_changing_agent() -> TestResult {
+    let home = tempfile::tempdir()?;
+    let start = || -> TestResult<AcpProcess> {
+        let mut agent = bedrock_agent(home.path()).spawn()?;
+        agent.initialize()?;
+        Ok(agent)
+    };
+    let mut agent = start()?;
+    let session = agent.request("session/new", &json!({ "cwd": home.path() }))?;
+    let id = &session["sessionId"];
+    let changes = [("model", "bedrock:us.openai.gpt-6-luna"), ("reasoning_effort", "high")];
+    for (key, value) in changes {
+        let change = json!({ "sessionId": id, "configId": key, "type": "id", "value": value });
+        agent.request("session/set_config_option", &change)?;
+    }
+    assert!(agent.hang_up()?.success());
+
+    let mut restarted = start()?;
+    let resumed = restarted.request("session/resume", &json!({ "cwd": home.path(), "sessionId": id }))?;
+    let options = resumed["configOptions"].as_array().unwrap();
+    for (key, value) in changes.into_iter().chain([("mode", "Build")]) {
+        let option = options.iter().find(|opt| opt["configId"] == key).unwrap();
+        assert_eq!(option["currentValue"], value, "{key}");
+    }
+    Ok(())
+}
+
+fn bedrock_agent(home: &Path) -> AcpProcessBuilder {
+    let settings = json!({
+        "credentialsStore": {"type": "memory"},
+        "providers": {"bedrock": {"models": ["us.openai.gpt-6.3-astra", "us.openai.gpt-6-luna"]}},
+        "prompts": [{"type": "text", "text": "Help with code"}],
+        "agent": "Build",
+        "agents": [{
+            "name": "Build", "description": "Build", "userInvocable": true,
+            "model": "bedrock:us.openai.gpt-6.3-astra", "reasoningEffort": "medium"
+        }]
+    });
+    AcpProcess::builder()
+        .log_dir(home)
+        .env("AETHER_HOME", home)
+        .env("AWS_REGION", "us-west-2")
+        .settings_json(&settings.to_string())
 }

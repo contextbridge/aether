@@ -2,8 +2,8 @@ use aether_auth::OAuthCredentialStorage;
 use aether_project::AgentCatalog;
 use agent_client_protocol::Error;
 use agent_client_protocol::v2::schema::SessionConfigOption;
-use llm::ReasoningEffort;
 use llm::catalog::{LlmModel, validate_reasoning_effort};
+use llm::{ProviderConnectionOverrides, ReasoningEffort};
 use tracing::error;
 
 use super::config_setting::ConfigSetting;
@@ -36,7 +36,7 @@ pub(crate) struct SessionConfigState {
 }
 
 impl SessionConfigState {
-    pub(crate) fn providers<'a>(&self, catalog: &'a AgentCatalog) -> &'a llm::ProviderConnectionOverrides {
+    pub(crate) fn providers<'a>(&self, catalog: &'a AgentCatalog) -> &'a ProviderConnectionOverrides {
         self.selected_mode
             .as_deref()
             .and_then(|name| catalog.get(name).ok())
@@ -102,8 +102,26 @@ impl SessionConfigState {
         if matches!(self.pending, Some(Pending::Mode(_))) { self.begin_prompt(modes) } else { Switch::None }
     }
 
+    pub(crate) fn select_model(
+        &mut self,
+        providers: &ProviderConnectionOverrides,
+        available: &[LlmModel],
+        model: &str,
+        effort: Option<ReasoningEffort>,
+    ) -> Result<(), Error> {
+        providers.validate_models(model).map_err(|message| Error::invalid_params().data(message))?;
+        let spec = parse_available_spec(available, model)
+            .ok_or_else(|| Error::invalid_params().data(format!("Unavailable model `{model}`")))?;
+        let effort = spec.clamp_reasoning_effort(effort);
+        spec.validate_reasoning_effort(effort).map_err(|error| Error::invalid_params().data(error.to_string()))?;
+        self.pending = (self.active_model != model).then(|| Pending::Model(model.to_owned()));
+        self.reasoning_effort = effort;
+        Ok(())
+    }
+
     pub(crate) fn apply_config_change(
         &mut self,
+        providers: &ProviderConnectionOverrides,
         modes: &Modes,
         available: &[LlmModel],
         setting: &ConfigSetting,
@@ -120,17 +138,7 @@ impl SessionConfigState {
                 self.reasoning_effort = mode_reasoning_effort;
                 self.selected_mode = Some(value.clone());
             }
-            ConfigSetting::Model(value) => {
-                let Some(spec) = parse_available_spec(available, value) else {
-                    error!("Unknown model in set_session_config_option: {}", value);
-                    return Err(Error::invalid_params());
-                };
-                let effort = spec.clamp_reasoning_effort(self.reasoning_effort);
-                spec.validate_reasoning_effort(effort)
-                    .map_err(|error| Error::invalid_params().data(error.to_string()))?;
-                self.pending = (self.active_model != *value).then(|| Pending::Model(value.clone()));
-                self.reasoning_effort = effort;
-            }
+            ConfigSetting::Model(value) => self.select_model(providers, available, value, self.reasoning_effort)?,
             ConfigSetting::ReasoningEffort(effort) => {
                 let model_id = self.effective_model(modes);
                 if let Err(error) = validate_reasoning_effort(&model_id, *effort) {

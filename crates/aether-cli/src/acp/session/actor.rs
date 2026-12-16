@@ -603,15 +603,16 @@ impl SessionActor {
     }
 
     async fn set_config(&mut self, setting: &ConfigSetting) -> Result<SetSessionConfigOptionResponse, Error> {
-        if let ConfigSetting::Model(value) = setting {
-            self.config
-                .providers(self.specs.catalog())
-                .validate_models(value)
-                .map_err(|message| Error::invalid_params().data(message))?;
-        }
-        self.config.apply_config_change(&self.modes, &self.available, setting)?;
+        let providers = self.config.providers(self.specs.catalog());
+        self.config.apply_config_change(providers, &self.modes, &self.available, setting)?;
         if self.prompts.is_idle() {
             self.apply_deferred_agent_switch().await.map_err(|_| Error::internal_error())?;
+        }
+        if matches!(setting, ConfigSetting::Model(_) | ConfigSetting::ReasoningEffort(_)) {
+            self.persist_event(SessionEvent::Control(SessionControlEvent::ModelSelected {
+                model: self.config.effective_model(&self.modes),
+                reasoning_effort: self.config.reasoning_effort,
+            }));
         }
         Ok(SetSessionConfigOptionResponse::new(self.config_options()))
     }
@@ -788,7 +789,12 @@ mod tests {
         setting: &ConfigSetting,
     ) -> (Result<(), Error>, SessionConfigState) {
         let mut state = SessionConfigState::with_selection(active.into(), mode.map(Into::into), effort);
-        let result = state.apply_config_change(&validated_modes(), &available_models(), setting);
+        let result = state.apply_config_change(
+            &ProviderConnectionOverrides::default(),
+            &validated_modes(),
+            &available_models(),
+            setting,
+        );
         (result, state)
     }
 
@@ -845,9 +851,8 @@ mod tests {
 
     #[test]
     fn begin_prompt_commits_pending_mode_as_agent_switch() {
-        let mut s = SessionConfigState::with_selection(DEEPSEEK.into(), None, None);
-        s.apply_config_change(&validated_modes(), &available_models(), &ConfigSetting::Mode("Planner".into()))
-            .expect("mode switch should apply");
+        let (result, mut s) = apply(DEEPSEEK, None, None, &ConfigSetting::Mode("Planner".into()));
+        result.unwrap();
 
         let switch = s.begin_prompt(&validated_modes());
 
@@ -858,9 +863,8 @@ mod tests {
 
     #[test]
     fn take_agent_switch_commits_pending_mode() {
-        let mut s = SessionConfigState::with_selection(SONNET.into(), None, None);
-        s.apply_config_change(&validated_modes(), &available_models(), &ConfigSetting::Mode("Coder".into()))
-            .expect("mode switch should apply");
+        let (result, mut s) = apply(SONNET, None, None, &ConfigSetting::Mode("Coder".into()));
+        result.unwrap();
 
         let switch = s.take_agent_switch(&validated_modes());
 
@@ -872,11 +876,11 @@ mod tests {
 
     #[test]
     fn begin_prompt_returns_model_switch_for_explicit_model_override() {
-        let mut s = SessionConfigState::with_selection(SONNET.into(), None, None);
-        s.selected_mode = Some("Planner".into());
-        s.reasoning_effort = Some(RE::Medium);
-        s.apply_config_change(&validated_modes(), &available_models(), &ConfigSetting::Model(DEEPSEEK.into()))
-            .expect("model switch should apply");
+        let (result, mut s) = apply(SONNET, Some(RE::Medium), Some("Planner"), &ConfigSetting::Model(DEEPSEEK.into()));
+        result.unwrap();
+        assert_eq!(s.pending, Some(Pending::Model(DEEPSEEK.into())));
+        assert_eq!(s.selected_mode.as_deref(), Some("Planner"));
+        assert_eq!(s.effective_model(&validated_modes()), DEEPSEEK);
 
         let switch = s.begin_prompt(&validated_modes());
 
@@ -888,38 +892,16 @@ mod tests {
     }
 
     #[test]
-    fn model_change_preserves_selected_mode() {
-        let modes = Modes::new(vec![
-            ValidatedMode { name: "Planner".into(), model: SONNET.into(), reasoning_effort: None },
-            ValidatedMode { name: "Coder".into(), model: DEEPSEEK.into(), reasoning_effort: None },
-        ]);
-        let mut s = SessionConfigState::with_selection(DEEPSEEK.into(), Some("Coder".into()), None);
-
-        s.apply_config_change(&modes, &available_models(), &ConfigSetting::Model(SONNET.into()))
-            .expect("model switch should apply");
-
-        assert_eq!(s.pending, Some(Pending::Model(SONNET.into())));
-        assert_eq!(s.selected_mode.as_deref(), Some("Coder"));
-        assert_eq!(s.effective_model(&modes), SONNET);
-    }
-
-    #[test]
     fn unknown_mode_is_rejected() {
         let (res, _) = apply(DEEPSEEK, None, None, &ConfigSetting::Mode("Unknown".into()));
         assert!(res.is_err());
     }
 
     #[test]
-    fn effort_and_model_changes_preserve_mode_selection() {
+    fn effort_change_preserves_mode_selection() {
         let (res, s) = apply(SONNET, Some(RE::High), Some("Planner"), &ConfigSetting::ReasoningEffort(Some(RE::Low)));
         assert!(res.is_ok());
         assert_eq!(s.reasoning_effort, Some(RE::Low));
         assert_eq!(s.selected_mode.as_deref(), Some("Planner"));
-
-        let (res, s) = apply(SONNET, Some(RE::Medium), Some("Planner"), &ConfigSetting::Model(DEEPSEEK.into()));
-        assert!(res.is_ok());
-        assert_eq!(s.pending, Some(Pending::Model(DEEPSEEK.into())));
-        assert_eq!(s.selected_mode.as_deref(), Some("Planner"));
-        assert_eq!(s.effective_model(&validated_modes()), DEEPSEEK);
     }
 }

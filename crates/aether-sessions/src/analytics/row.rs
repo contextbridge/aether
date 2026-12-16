@@ -100,6 +100,7 @@ impl From<&SessionEvent> for EventProjection {
                 Self { message_id: Some(message_id.to_string()), ..Self::new("user", "user_message") }
             }
             SessionEvent::Control(SessionControlEvent::AgentSwitched { .. }) => Self::new("control", "agent_switched"),
+            SessionEvent::Control(SessionControlEvent::ModelSelected { .. }) => Self::new("control", "model_selected"),
             SessionEvent::Agent(event) => Self::from(event),
         }
     }
