@@ -47,13 +47,13 @@ async fn ready_resolves_immediately_without_servers() {
 }
 
 #[tokio::test]
-async fn unreachable_http_servers_fail_without_offering_oauth() {
+async fn failed_oauth_servers_allow_manual_sign_in() {
     let (options, _host) = elicitation_host();
     let gateway = ready(McpGateway::new(vec![unreachable_http("remote")], &options)).await;
 
     let status = &gateway.statuses()[0];
     assert!(matches!(status.status, McpServerStatus::Failed { .. }));
-    assert!(!status.can_authenticate());
+    assert!(status.can_authenticate());
 }
 
 #[tokio::test]

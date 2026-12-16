@@ -3,7 +3,7 @@ use super::sigv4::SigV4HttpClient;
 use super::{
     ClientOptions,
     handler::Handler,
-    oauth::{self, OAuthSettings},
+    oauth::{self, OAuthClientRegistration, OAuthSettings},
 };
 use crate::server::McpServer;
 use aether_auth::SigV4Signer;
@@ -74,6 +74,11 @@ impl Transport {
 
     pub(crate) fn supports_oauth(&self, options: &ClientOptions) -> bool {
         options.oauth_prompts().is_some() && matches!(self, Self::Http { auth: HttpAuth::OAuth(_), .. })
+    }
+
+    pub(crate) fn can_replace_oauth_client(&self) -> bool {
+        matches!(self, Self::Http { auth: HttpAuth::OAuth(settings), .. }
+            if !matches!(settings.registration, OAuthClientRegistration::PreRegistered(_)))
     }
 
     pub(super) async fn connect(self, handler: Handler, options: &ClientOptions) -> Result<ClientService> {

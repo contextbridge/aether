@@ -6,7 +6,7 @@ use axum::extract::State;
 use axum::http::{StatusCode, Uri, header::WWW_AUTHENTICATE};
 use axum::response::IntoResponse;
 use axum::routing::post;
-use axum::{Json, Router};
+use axum::{Form, Json, Router};
 use reqwest::Url;
 use reqwest::header::{AUTHORIZATION, HeaderMap};
 use rmcp::model::{ElicitRequestParams, ElicitResult, ElicitationAction};
@@ -146,8 +146,11 @@ impl Grants {
     }
 }
 
-async fn token(State(grants): State<Grants>) -> Json<Value> {
-    Json(json!({ "access_token": grants.token(), "token_type": "Bearer", "expires_in": 3600 }))
+async fn token(State(grants): State<Grants>, Form(form): Form<Value>) -> impl IntoResponse {
+    if form["grant_type"] == "refresh_token" {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": form["refresh_token"] })));
+    }
+    (StatusCode::OK, Json(json!({ "access_token": grants.token(), "token_type": "Bearer", "expires_in": 3600 })))
 }
 
 async fn register(Json(request): Json<Value>) -> Json<Value> {
