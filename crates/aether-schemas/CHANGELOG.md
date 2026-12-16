@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.19](https://github.com/contextbridge/aether/compare/aether-schemas-v0.3.18...aether-schemas-v0.3.19) - 2026-12-16
+
+### Other
+
+- updated the following local packages: aether-agent-core, aether-project, aether-agent-cli, aether-evals
+
 ## [0.3.18](https://github.com/contextbridge/aether/compare/aether-schemas-v0.3.17...aether-schemas-v0.3.18) - 2026-12-16
 
 ### Other

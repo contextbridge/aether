@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.8.4](https://github.com/contextbridge/aether/compare/aether-mcp-utils-v0.8.3...aether-mcp-utils-v0.8.4) - 2026-12-16
+
+### Fixed
+
+- *(mcp-utils)* allow sign-in after OAuth client rejection ([#777](https://github.com/contextbridge/aether/pull/777))
+
 ## [0.8.3](https://github.com/contextbridge/aether/compare/aether-mcp-utils-v0.8.2...aether-mcp-utils-v0.8.3) - 2026-12-11
 
 ### Added
