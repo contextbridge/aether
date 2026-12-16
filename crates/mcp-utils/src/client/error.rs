@@ -1,6 +1,7 @@
 use aether_auth::OAuthError;
 use rmcp::service::{ClientInitializeError, ServiceError};
-use rmcp::transport::auth::AuthError;
+use rmcp::transport::{DynamicTransportError, auth::AuthError};
+use std::error::Error as _;
 use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -28,6 +29,8 @@ pub enum ClientError {
     },
     #[error("MCP server '{server}' requires OAuth authorization")]
     AuthRequired { server: String, challenge: Option<String> },
+    #[error("MCP server '{server}' rejected the OAuth client. Check the configured client ID or sign in again.")]
+    OAuthClientRejected { server: String },
     #[error("MCP server '{server}' cannot be authorized interactively")]
     OAuthUnavailable { server: String },
     #[error("OAuth failed for MCP server '{server}': {source}")]
@@ -59,6 +62,15 @@ pub enum ClientError {
 
 impl ClientError {
     pub(crate) fn connect(server: impl Into<String>, source: ClientInitializeError) -> Self {
+        let mut cause = &source;
+        while let ClientInitializeError::LegacyFallbackFailed { fallback, .. } = cause {
+            cause = fallback;
+        }
+        if let ClientInitializeError::TransportError { error, .. } = cause
+            && rejected_client(error)
+        {
+            return Self::OAuthClientRejected { server: server.into() };
+        }
         Self::Connect { server: server.into(), source: Box::new(source) }
     }
 
@@ -68,3 +80,14 @@ impl ClientError {
 }
 
 pub(crate) type Result<T> = std::result::Result<T, ClientError>;
+
+pub(super) fn rejected_client(error: &DynamicTransportError) -> bool {
+    let mut causes = std::iter::successors(error.source(), |&cause| cause.source());
+    let Some(AuthError::TokenRefreshFailed(message)) = causes.find_map(|cause| cause.downcast_ref()) else {
+        return false;
+    };
+    // rmcp keeps the OAuth error code only in the formatted refresh failure.
+    message
+        .strip_prefix("Server returned error response: ")
+        .is_some_and(|response| response.split([':', ' ']).next() == Some("invalid_client"))
+}

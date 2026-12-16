@@ -1,4 +1,4 @@
-use super::error::ClientError;
+use super::error::{ClientError, rejected_client};
 use super::transport::ClientService;
 use super::{ClientOptions, ToolCall, ToolCallOptions, Transport, handler::Handler};
 use async_stream::stream;
@@ -33,8 +33,9 @@ pub struct McpClient {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Unauthorized {
-    pub(crate) challenge: Option<String>,
+pub(super) enum Unauthorized {
+    Challenge(Option<String>),
+    ClientRejected,
 }
 
 impl McpClient {
@@ -169,17 +170,26 @@ impl McpClient {
         self.shutdown.closed.clone().await;
     }
 
-    pub(crate) async fn unauthorized(&self) -> Unauthorized {
+    pub(crate) async fn unauthorized(&self) -> ClientError {
         let mut unauthorized = self.unauthorized.subscribe();
         let refused = unauthorized.wait_for(Option::is_some).await.expect("this client holds the sender");
-        refused.clone().expect("waited for a refusal")
+        let server = self.name().to_string();
+        match refused.clone().expect("waited for a refusal") {
+            Unauthorized::Challenge(challenge) => ClientError::AuthRequired { server, challenge },
+            Unauthorized::ClientRejected => ClientError::OAuthClientRejected { server },
+        }
     }
 
-    pub(super) fn observe(&self, error: &ServiceError) {
-        if error.is_authorization_required() || error.auth_challenge().is_some() {
-            let challenge = error.auth_challenge().map(str::to_string);
-            self.unauthorized.send_replace(Some(Unauthorized { challenge }));
-        }
+    pub(super) fn observe(&self, error: &ServiceError) -> Option<Unauthorized> {
+        let refusal = if error.is_authorization_required() || error.auth_challenge().is_some() {
+            Unauthorized::Challenge(error.auth_challenge().map(str::to_string))
+        } else if matches!(error, ServiceError::TransportSend(source) if rejected_client(source)) {
+            Unauthorized::ClientRejected
+        } else {
+            return None;
+        };
+        self.unauthorized.send_replace(Some(refusal.clone()));
+        Some(refusal)
     }
 
     pub(crate) fn close_on_drop(&self) -> DropGuard {
@@ -214,8 +224,10 @@ impl McpClient {
     }
 
     fn failed(&self, source: ServiceError) -> ClientError {
-        self.observe(&source);
-        ClientError::request(self.name(), source)
+        match self.observe(&source) {
+            Some(Unauthorized::ClientRejected) => ClientError::OAuthClientRejected { server: self.name().to_string() },
+            _ => ClientError::request(self.name(), source),
+        }
     }
 
     fn from_service(service: ClientService) -> Self {

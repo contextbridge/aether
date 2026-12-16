@@ -22,7 +22,7 @@ pub(super) enum ConnectionState {
     Connecting(Option<ConnectedServer>),
     Authenticating,
     NeedsOAuth { challenge: Option<String> },
-    Failed { error: String, after_sign_in: bool },
+    Failed { error: String },
     Connected(ConnectedServer),
 }
 
@@ -92,12 +92,7 @@ impl ConnectionState {
     }
 
     fn allows_sign_in(&self, supports_oauth: bool) -> bool {
-        supports_oauth
-            && match self {
-                Self::Connecting(_) => false,
-                Self::Failed { after_sign_in, .. } => *after_sign_in,
-                Self::Authenticating | Self::NeedsOAuth { .. } | Self::Connected(_) => true,
-            }
+        supports_oauth && !matches!(self, Self::Connecting(_))
     }
 
     fn status(&self) -> McpServerStatus {
@@ -105,7 +100,7 @@ impl ConnectionState {
             Self::Connecting(_) => McpServerStatus::Connecting,
             Self::Authenticating => McpServerStatus::Authenticating,
             Self::NeedsOAuth { .. } => McpServerStatus::NeedsOAuth,
-            Self::Failed { error, .. } => McpServerStatus::Failed { error: error.clone() },
+            Self::Failed { error } => McpServerStatus::Failed { error: error.clone() },
             Self::Connected(server) => McpServerStatus::Connected { tool_count: server.tools().len() },
         }
     }
@@ -190,7 +185,7 @@ impl ConnectionTask {
             loop {
                 let tools = tokio::select! {
                     refused = client.unauthorized(), if self.supports_oauth => {
-                        yield Err(ClientError::AuthRequired { server: name.clone(), challenge: refused.challenge }.into());
+                        yield Err(refused.into());
                         return;
                     }
                     tools = tool_lists.next() => match tools {
@@ -252,10 +247,15 @@ impl ConnectionTask {
                 tracing::warn!(server, "MCP server needs OAuth");
                 ConnectionState::NeedsOAuth { challenge: challenge.clone() }
             }
+            GatewayError::Client(ClientError::OAuthClientRejected { .. })
+                if self.supports_oauth && self.spec.transport.can_replace_oauth_client() =>
+            {
+                tracing::warn!(server, "MCP server rejected the OAuth client; sign in again");
+                ConnectionState::NeedsOAuth { challenge: None }
+            }
             error => {
                 tracing::warn!(server, %error, "MCP server failed");
-                let after_sign_in = matches!(*self.state.borrow(), ConnectionState::Authenticating);
-                ConnectionState::Failed { error: error.to_string(), after_sign_in }
+                ConnectionState::Failed { error: error.to_string() }
             }
         }
     }

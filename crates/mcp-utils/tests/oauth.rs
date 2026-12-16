@@ -158,6 +158,55 @@ async fn authorized_credentials_are_stored_and_reused_without_prompting() {
 }
 
 #[tokio::test]
+async fn signing_in_replaces_a_rejected_oauth_client() {
+    let server = math_auth_server().await;
+    for (settings, expected) in
+        [(OAuthSettings::default(), REGISTERED_CLIENT_ID), (client_metadata(), CLIENT_METADATA_URL)]
+    {
+        let (gateway, mut host, store) = refresh_gateway(&server, settings, "invalid_client").await;
+        assert_eq!(gateway.statuses()[0].status, McpServerStatus::NeedsOAuth);
+
+        sign_in(&gateway, &mut host).await;
+        assert_eq!(gateway.statuses()[0].status, McpServerStatus::Connected { tool_count: 2 });
+        assert_eq!(store.load("mcp:linear").await.unwrap().unwrap()["client_id"], expected);
+    }
+}
+
+#[tokio::test]
+async fn rejected_client_during_a_tool_call_requires_sign_in() {
+    let server = math_auth_server().await;
+    let (gateway, mut host, store) = refresh_gateway(&server, client_metadata(), "invalid_client").await;
+    sign_in(&gateway, &mut host).await;
+    store.save("mcp:linear", expired_grant(CLIENT_METADATA_URL, "invalid_client")).await.unwrap();
+
+    let result = call(gateway.servers()[0].client(), "add_numbers", json!({"a": 1, "b": 2})).await;
+    assert!(result.is_err());
+    wait_until(&gateway, |gateway| gateway.statuses()[0].status == McpServerStatus::NeedsOAuth).await;
+}
+
+#[tokio::test]
+async fn temporary_refresh_failures_preserve_credentials_and_allow_manual_sign_in() {
+    let server = math_auth_server().await;
+    let (gateway, mut host, store) = refresh_gateway(&server, client_metadata(), "temporarily_unavailable").await;
+    let status = &gateway.statuses()[0];
+    assert!(matches!(status.status, McpServerStatus::Failed { .. }));
+    assert_eq!(store.load("mcp:linear").await.unwrap(), Some(expired_grant("old-client", "temporarily_unavailable")));
+    assert!(status.can_authenticate());
+    sign_in(&gateway, &mut host).await;
+}
+
+#[tokio::test]
+async fn rejected_preregistered_client_reports_a_configuration_error() {
+    let server = math_auth_server().await;
+    let registration = OAuthClientRegistration::PreRegistered("old-client".to_string());
+    let settings = OAuthSettings { registration, callback_port: 0 };
+    let (gateway, _host, _) = refresh_gateway(&server, settings, "invalid_client").await;
+    assert!(
+        matches!(&gateway.statuses()[0].status, McpServerStatus::Failed { error } if error.contains("configured client ID"))
+    );
+}
+
+#[tokio::test]
 async fn stored_credentials_for_another_client_are_ignored() {
     let server = math_auth_server().await;
     let store = Arc::new(MemoryCredentialStore::new());
@@ -375,6 +424,27 @@ impl AuthFlow {
     async fn finish(self) -> Result<McpClient, ClientError> {
         self.task.await.unwrap()
     }
+}
+
+async fn refresh_gateway(
+    server: &FakeAuthServer,
+    settings: OAuthSettings,
+    error: &str,
+) -> (McpGateway, mpsc::Receiver<Elicitation>, Arc<MemoryCredentialStore>) {
+    let store = Arc::new(MemoryCredentialStore::new().with_value("mcp:linear", expired_grant("old-client", error)));
+    let (options, host) = elicitation_host();
+    let mut spec = server.spec("linear");
+    spec.transport = server.transport_with(HttpAuth::OAuth(settings));
+    let gateway = McpGateway::new(vec![spec], &options.oauth_store(store.clone()));
+    gateway.ready().await;
+    (gateway, host, store)
+}
+
+fn expired_grant(client_id: &str, refresh_error: &str) -> serde_json::Value {
+    json!({
+        "client_id": client_id, "token_received_at": 0,
+        "token_response": {"access_token": "expired", "token_type": "Bearer", "expires_in": 1, "refresh_token": refresh_error},
+    })
 }
 
 async fn authorize_into(server: &FakeAuthServer, oauth: OAuthSettings, store: &Arc<MemoryCredentialStore>) {
