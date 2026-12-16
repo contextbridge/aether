@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.18](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.17...aether-agent-cli-v0.10.18) - 2026-12-16
+
+### Added
+
+- *(cli)* serve all branch changes over ACP ([#781](https://github.com/contextbridge/aether/pull/781))
+
 ## [0.10.17](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.16...aether-agent-cli-v0.10.17) - 2026-12-16
 
 ### Other

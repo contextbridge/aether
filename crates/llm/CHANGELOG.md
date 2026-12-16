@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.10.13](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.12...aether-llm-v0.10.13) - 2026-12-16
+
+### Other
+
+- update Cargo.toml dependencies
+
 ## [0.10.12](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.11...aether-llm-v0.10.12) - 2026-12-14
 
 ### Fixed
