@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.16](https://github.com/contextbridge/aether/compare/aether-sessions-v0.4.15...aether-sessions-v0.4.16) - 2026-12-16
+
+### Fixed
+
+- restore the selected model and reasoning effort on ACP resume ([#774](https://github.com/contextbridge/aether/pull/774))
+
 ## [0.4.15](https://github.com/contextbridge/aether/compare/aether-sessions-v0.4.14...aether-sessions-v0.4.15) - 2026-12-14
 
 ### Fixed
