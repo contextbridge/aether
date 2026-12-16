@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.15](https://github.com/contextbridge/aether/compare/aether-agent-core-v0.10.14...aether-agent-core-v0.10.15) - 2026-12-16
+
+### Other
+
+- updated the following local packages: aether-mcp-utils
+
 ## [0.10.14](https://github.com/contextbridge/aether/compare/aether-agent-core-v0.10.13...aether-agent-core-v0.10.14) - 2026-12-14
 
 ### Other

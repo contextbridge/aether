@@ -39,7 +39,7 @@ dependencies = [
 
 [[package]]
 name = "aether-agent-cli"
-version = "0.10.16"
+version = "0.10.17"
 dependencies = [
  "aether-agent-cli",
  "aether-agent-core",
@@ -86,7 +86,7 @@ dependencies = [
 
 [[package]]
 name = "aether-agent-core"
-version = "0.10.14"
+version = "0.10.15"
 dependencies = [
  "aether-agent-core",
  "aether-auth",
@@ -153,7 +153,7 @@ dependencies = [
 
 [[package]]
 name = "aether-evals"
-version = "0.6.14"
+version = "0.6.15"
 dependencies = [
  "aether-agent-core",
  "aether-llm",
@@ -224,7 +224,7 @@ dependencies = [
 
 [[package]]
 name = "aether-mcp-servers"
-version = "0.9.14"
+version = "0.9.15"
 dependencies = [
  "aether-agent-core",
  "aether-auth",
@@ -259,7 +259,7 @@ dependencies = [
 
 [[package]]
 name = "aether-mcp-utils"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "aether-auth",
  "agent-client-protocol",
@@ -286,7 +286,7 @@ dependencies = [
 
 [[package]]
 name = "aether-project"
-version = "0.6.14"
+version = "0.6.15"
 dependencies = [
  "aether-agent-core",
  "aether-doctest",
@@ -304,7 +304,7 @@ dependencies = [
 
 [[package]]
 name = "aether-schemas"
-version = "0.3.18"
+version = "0.3.19"
 dependencies = [
  "aether-agent-cli",
  "aether-agent-core",
@@ -326,7 +326,7 @@ dependencies = [
 
 [[package]]
 name = "aether-sessions"
-version = "0.4.16"
+version = "0.4.17"
 dependencies = [
  "aether-agent-core",
  "aether-llm",
@@ -347,7 +347,7 @@ dependencies = [
 
 [[package]]
 name = "aether-telemetry"
-version = "0.3.34"
+version = "0.3.35"
 dependencies = [
  "aether-agent-core",
  "aether-llm",
