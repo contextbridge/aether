@@ -67,7 +67,7 @@ pub async fn run_client(args: ClientArgs) -> Result<(), ClientRunError> {
             index: endpoint.headers.iter().position(|(header, _)| *header == name).map_or(0, |index| index + 1),
         },
         ConnectError::Occupied => ClientRunError::ServerOccupied,
-        ConnectError::Handshake(_) => ClientRunError::Handshake,
+        ConnectError::Handshake(_) | ConnectError::Timeout => ClientRunError::Handshake,
     })?;
 
     let settings = load_or_create_settings();

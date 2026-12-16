@@ -1,12 +1,12 @@
 use aether_cli::acp::testing::AcpTestHarness;
 use aether_cli::workspace::testing::init_repo;
 use agent_client_protocol::v2::schema::AbsolutePath;
-use clankerdiff_core::{DiffScope, RepositoryAction};
+use clankerdiff_core::{DiffScope, RepositoryAction, ReviewTarget};
 use clankerdiff_protocol::client::ClientCommand;
 use clankerdiff_protocol::shared::{DocumentUpdate, Event, FileEntry, LIVE_PROTOCOL_VERSION};
 use foxfire_acp::aether::{GitDiffClosePayload, GitDiffCommandPayload, WorkspaceStatusPayload};
 use std::fs;
-use utils::testing::git;
+use utils::testing::{git, git_commit};
 
 #[tokio::test(flavor = "current_thread")]
 async fn git_diff_open_publishes_snapshot_over_duplex() {
@@ -35,6 +35,39 @@ async fn git_diff_open_publishes_snapshot_over_duplex() {
         close(&harness, "s1");
     })
     .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn git_diff_serves_committed_and_local_changes_from_the_merge_base() -> super::TestResult {
+    AcpTestHarness::run(|mut harness| async move {
+        let tmp = tempfile::tempdir()?;
+        let repo = init_repo(tmp.path(), "repo");
+        let base = git(&repo, &["rev-parse", "HEAD"]);
+        git(&repo, &["checkout", "-b", "feature"]);
+        fs::write(repo.join("committed.txt"), "branch edit\n")?;
+        git_commit(&repo, "branch work");
+        fs::write(repo.join("local.txt"), "local edit\n")?;
+        harness.append_stored_session_in("s1", "2026-05-01T00:00:00Z", &repo);
+        live(&harness, "s1", &repo).await;
+
+        initialize(&harness, "s1", DiffScope::Both);
+        assert!(matches!(next_event(&mut harness).await, Event::Initialize { .. }));
+        let Event::Document(initial) = next_event(&mut harness).await else {
+            panic!("open must publish a document");
+        };
+        let stack = initial.commits.as_ref().ok_or("missing commit stack")?;
+        assert_eq!(stack.base_commit.as_ref().map(ToString::to_string), Some(base));
+        assert_eq!(changed_paths(&initial), ["local.txt"]);
+
+        send(&harness, "s1", ClientCommand::SetTarget(ReviewTarget::Branch));
+        let branch = command_document(&mut harness).await;
+        assert_eq!(branch.target, ReviewTarget::Branch);
+        let mut paths = changed_paths(&branch);
+        paths.sort();
+        assert_eq!(paths, ["committed.txt", "local.txt"]);
+        Ok(())
+    })
+    .await
 }
 
 #[tokio::test(flavor = "current_thread")]
