@@ -70,7 +70,15 @@ impl MessagesDecoder {
             },
             StreamEvent::ContentBlockStop(data) => match self.thinking.remove(&data.index) {
                 Some(block) => self.replayable(&block)?,
-                None => turn.complete_tool(&data.index),
+                None => turn.complete_tool(&data.index).map(|mut response| {
+                    // Claude can leave the initial input object empty and send no JSON fragments.
+                    if let LlmResponse::ToolRequestComplete { tool_call } = &mut response
+                        && tool_call.arguments.is_empty()
+                    {
+                        tool_call.arguments = "{}".into();
+                    }
+                    response
+                }),
             },
             StreamEvent::MessageDelta(data) => {
                 if let Some(stop_reason) = data.delta.stop_reason.as_deref() {
@@ -172,6 +180,28 @@ mod tests {
                 .tool_call("tool_123", "search", &deltas)
                 .usage(10, 15)
                 .build_with_stop_reason(StopReason::ToolCalls)
+        );
+    }
+
+    #[tokio::test]
+    async fn tool_calls_without_json_complete_with_an_empty_object() {
+        let responses = collect_responses(
+            anthropic_stream()
+                .tool_call(0, "a", "list_skills", &[])
+                .tool_call(1, "b", "list_skills", &[""])
+                .tool_call(2, "c", "search", &["", r#"{"query":"test"}"#])
+                .message_stop()
+                .build(),
+        )
+        .await;
+
+        assert_eq!(
+            responses,
+            llm_response()
+                .tool_call_without_deltas("a", "list_skills", "{}")
+                .tool_call_without_deltas("b", "list_skills", "{}")
+                .tool_call("c", "search", &[r#"{"query":"test"}"#])
+                .build()
         );
     }
 

@@ -507,6 +507,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn claude_tool_calls_without_json_complete_with_an_empty_object() {
+        let stream = anthropic_stream().tool_call(0, "toolu_1", "aether__list_skills", &[""]).message_stop();
+        let server = CaptureServer::start_with_spec(invoke_response(stream)).await;
+        let provider = create_provider(&server.base_url, DEFAULT_MODEL).await;
+
+        let responses = streamed(&provider, &hello_context()).await;
+
+        assert_eq!(responses, llm_response().tool_call_without_deltas("toolu_1", "aether__list_skills", "{}").build());
+    }
+
+    #[tokio::test]
     async fn rejected_requests_report_the_reason_bedrock_gave() {
         let spec = ResponseSpec::sse(r#"{"message":"bad input"}"#)
             .with_status(400)
