@@ -122,10 +122,10 @@ impl Agent {
             .chain(futures::stream::once(async { StreamEvent::InputClosed }));
         streams.insert(StreamKey::Input, Box::pin(input_stream));
 
-        if mcp.ready().now_or_never().is_none() {
+        if mcp.ready_for_model().now_or_never().is_none() {
             let connecting = mcp.clone();
             let ready = futures::stream::once(async move {
-                if timeout(MCP_READY_TIMEOUT, connecting.ready()).await.is_err() {
+                if timeout(MCP_READY_TIMEOUT, connecting.ready_for_model()).await.is_err() {
                     tracing::warn!("Starting without the MCP servers still connecting after {MCP_READY_TIMEOUT:?}");
                 }
                 StreamEvent::McpReady

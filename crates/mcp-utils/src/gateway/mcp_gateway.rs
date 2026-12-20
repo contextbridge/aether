@@ -52,7 +52,12 @@ impl McpGateway {
     }
 
     pub async fn ready(&self) {
-        join_all(self.connections().iter().map(Connection::settled)).await;
+        self.ready_where(|_| true).await;
+    }
+
+    pub async fn ready_where(&self, include: impl Fn(&str) -> bool) {
+        let selected = self.connections().iter().filter(|connection| include(connection.name()));
+        join_all(selected.map(Connection::settled)).await;
     }
 
     pub fn changes(&self) -> impl Stream<Item = ()> + Send + Sync + Unpin + use<> {
