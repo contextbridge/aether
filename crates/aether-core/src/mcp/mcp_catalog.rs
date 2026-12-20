@@ -28,6 +28,12 @@ impl McpCatalog {
         self.core.skills_host.ready().await;
     }
 
+    pub(crate) async fn ready_for_model(&self) {
+        let fully_deferred = ToolExposure::deferred_all();
+        self.core.gateway.ready_where(|name| self.core.policy.exposures.get(name) != Some(&fully_deferred)).await;
+        self.core.skills_host.ready().await;
+    }
+
     pub fn changes(&self) -> impl Stream<Item = ()> + Send + Sync + Unpin + use<> {
         stream::select(self.core.gateway.changes(), self.core.skills_host.changes())
     }
@@ -47,7 +53,7 @@ impl McpCatalog {
             servers: servers
                 .filter_map(|(server, _)| Some((server.name().to_string(), server.instructions()?)))
                 .collect(),
-            progressive_discovery: !self.core.servers(Tier::Deferred).is_empty(),
+            progressive_discovery: self.deferred_tools_server.is_some(),
         }
     }
 

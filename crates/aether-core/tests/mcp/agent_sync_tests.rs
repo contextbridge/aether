@@ -1,7 +1,7 @@
 use aether_core::{
     core::agent,
     events::{AgentEvent, ToolEvent, TurnEvent, TurnOutcome},
-    mcp::mcp,
+    mcp::{ToolExposure, ToolFilter, ToolMatcher, mcp},
     testing::{TestScenario, test_agent},
 };
 use futures::StreamExt;
@@ -47,8 +47,9 @@ async fn spawned_mcp_client_advertises_the_configured_elicitation_support() {
     assert!(elicitation.url.is_some());
 }
 
-#[tokio::test]
-async fn the_agent_follows_the_gateway_catalog_as_it_changes() -> Result<(), Box<dyn Error>> {
+#[tokio::test(start_paused = true)]
+async fn the_agent_waits_only_for_model_tools_and_refreshes_them_between_turns() -> Result<(), Box<dyn Error>> {
+    let started = tokio::time::Instant::now();
     let discovery = Gate::new();
     let call = Gate::new();
     let wait = FakeTool::new("wait").responds(FakeToolResponse::text("done").gated(call.clone()));
@@ -57,9 +58,11 @@ async fn the_agent_follows_the_gateway_catalog_as_it_changes() -> Result<(), Box
         .with_tool(wait)
         .with_tool_list_gate(discovery.clone());
     let (adding, clearing) = (server.state(), server.state());
+    let partial = ToolExposure::Deferred(ToolFilter { allow: vec![ToolMatcher::name("divide_*")], deny: vec![] });
+    let stalled = FakeMcpServer::math().with_tool_list_gate(Gate::new());
     let signed = llm_response().encrypted_reasoning("r_1", "signed").tool_call("c1", "dynamic__wait", &["{}"]).build();
     let result = test_agent()
-        .mcp_server("dynamic", server)
+        .without_mcp()
         .llm_responses(&[signed, response(), response(), response()])
         .scenario(
             TestScenario::new()
@@ -67,6 +70,7 @@ async fn the_agent_follows_the_gateway_catalog_as_it_changes() -> Result<(), Box
                 .wait_for(|event| matches!(event, AgentEvent::Turn(TurnEvent::Started { .. })))
                 .perform(move || discovery.open())
                 .wait_for_turn_end()
+                .perform(move || assert!(started.elapsed().is_zero()))
                 .user_text("after adding a tool")
                 .wait_for_turn_end()
                 .perform(move || {
@@ -79,7 +83,11 @@ async fn the_agent_follows_the_gateway_catalog_as_it_changes() -> Result<(), Box
                 .wait_for_turn_end(),
         )
         .run_with_mcp(async |builder| {
-            let catalog = builder.spawn().unwrap();
+            let catalog = builder
+                .with_server(ServerSpec::in_process("dynamic", server), partial)
+                .with_server(ServerSpec::in_process("stalled", stalled), ToolExposure::deferred_all())
+                .spawn()
+                .unwrap();
             let updating = catalog.clone();
             tokio::spawn(async move {
                 call.reached().await;
@@ -95,13 +103,15 @@ async fn the_agent_follows_the_gateway_catalog_as_it_changes() -> Result<(), Box
         .await?;
 
     let [first, followup, next, cleared] = result.contexts.as_slice() else { panic!("expected four requests") };
-    assert!(tool_names(first).contains(&"dynamic__add_numbers"));
+    assert_eq!(tool_names(first), ["dynamic__add_numbers", "dynamic__wait"]);
+    assert!(first.system_content().unwrap_or_default().contains("# Deferred MCP Tools"));
     assert!(first.system_content().unwrap_or_default().contains("Use the math tools"));
     assert_eq!(followup.tools(), first.tools());
     assert!(next.messages_for_summary().starts_with(&followup.messages_for_summary()));
     assert!(tool_names(next).contains(&"dynamic__added_later"));
     assert_eq!(cleared.tools().as_slice(), []);
     assert!(!cleared.system_content().unwrap_or_default().contains("Use the math tools"));
+    assert!(cleared.system_content().unwrap_or_default().contains("# Deferred MCP Tools"));
     Ok(())
 }
 

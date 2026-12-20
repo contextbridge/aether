@@ -119,13 +119,7 @@ async fn servers_whose_tools_are_all_filtered_out_give_no_instructions() {
     let instructions = mcp.instructions();
 
     assert_eq!(instructions.servers.keys().collect::<Vec<_>>(), ["kept"]);
-}
-
-#[tokio::test]
-async fn deferred_servers_that_are_not_connected_need_no_discovery_instructions() {
-    let mcp = ready_catalog(mcp("/workspace").with_server(missing_binary("lazy"), ToolExposure::deferred_all())).await;
-
-    assert!(!mcp.instructions().progressive_discovery);
+    assert!(!instructions.progressive_discovery);
 }
 
 #[tokio::test]
@@ -151,6 +145,7 @@ async fn statuses_report_each_server_with_its_exposure_and_sign_in_support() {
     assert!(matches!(&status("broken").status, McpServerStatus::Failed { error } if error.contains("Failed to spawn")));
     assert_eq!(status("broken").auth_capability, McpServerAuthCapability::Unavailable);
     assert!(status("broken").deferred_tools);
+    assert!(mcp.instructions().progressive_discovery);
 }
 
 #[tokio::test]
