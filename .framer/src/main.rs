@@ -38,6 +38,6 @@ fn workspace() -> CargoWorkspace {
                     "pub_underscore_fields",
                 ]),
         )
-        .profile(Profile::new("dev").set("debug", 1))
+        .profile(Profile::new("dev").set("debug", 1).package("*", "debug", 0))
         .profile(Profile::new("dist").inherits("release").lto("thin"))
 }

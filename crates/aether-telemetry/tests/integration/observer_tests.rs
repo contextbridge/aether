@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::time::Duration;
 
+use crate::common::{SYSTEM_INSTRUCTIONS_JSON, SYSTEM_PROMPT, SYSTEM_PROMPT_SHA256, TEST_SESSION_ID, all_content};
 use aether_core::core::RetryConfig;
 use aether_core::events::{AgentEvent, AgentObserver, LlmCallOutcome, StreamState, TurnEvent, TurnOutcome};
 use aether_core::testing::{AgentTrace, TestScenario, test_agent};
@@ -12,9 +13,7 @@ use aether_telemetry::{
     GEN_AI_TOOL_DEFINITIONS, GENAI_SEMCONV_SCHEMA_URL, GenAiMetrics, OtelInstrumentation, OtelObserver,
     genai_instrumentation_scope,
 };
-use common::{SYSTEM_INSTRUCTIONS_JSON, SYSTEM_PROMPT, SYSTEM_PROMPT_SHA256, TEST_SESSION_ID, all_content};
 
-mod common;
 use llm::testing::llm_response;
 use llm::{LlmCallPurpose, LlmError, LlmResponse, ModelIdentity, ModelPricing, ProviderError, StopReason, TokenUsage};
 use opentelemetry::metrics::MeterProvider as _;

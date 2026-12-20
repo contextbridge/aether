@@ -1,14 +1,13 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use crate::common::{SYSTEM_INSTRUCTIONS_JSON, SYSTEM_PROMPT, SYSTEM_PROMPT_SHA256, TEST_SESSION_ID, all_content};
 use aether_core::events::{AgentEvent, LlmCallOutcome, TraceContext, TurnEvent, TurnOutcome};
 use aether_telemetry::{
     AETHER_SYSTEM_INSTRUCTIONS_SHA256, AgentTraceContext, ContentCaptureSettings, GEN_AI_SYSTEM_INSTRUCTIONS,
     TelemetryConfig, TelemetryRuntime,
 };
-use common::{SYSTEM_INSTRUCTIONS_JSON, SYSTEM_PROMPT, SYSTEM_PROMPT_SHA256, TEST_SESSION_ID, all_content};
 
-mod common;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::State;

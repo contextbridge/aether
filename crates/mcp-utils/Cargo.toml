@@ -65,27 +65,7 @@ sse-stream = { version = "0.2.6", optional = true }
 tokio-stream = { workspace = true, features = ["sync"], optional = true }
 
 [[test]]
-name = "client"
-required-features = ["testing"]
-
-[[test]]
-name = "oauth"
-required-features = ["testing"]
-
-[[test]]
-name = "gateway"
-required-features = ["testing"]
-
-[[test]]
-name = "server"
-required-features = ["testing"]
-
-[[test]]
-name = "http_headers"
-required-features = ["testing"]
-
-[[test]]
-name = "sigv4"
+name = "integration"
 required-features = ["testing"]
 
 [dev-dependencies]

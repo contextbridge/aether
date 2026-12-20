@@ -210,7 +210,6 @@ dependencies = [
 name = "aether-llm-codegen"
 version = "0.3.7"
 dependencies = [
- "aether-utils",
  "foxfire-acp",
  "prettyplease",
  "proc-macro2",

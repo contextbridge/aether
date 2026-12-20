@@ -8,6 +8,6 @@ use llm::ProviderConnectionOverride;
 fn provider_connection_override_examples_parse() {
     assert_json_examples::<ProviderConnectionOverride>(
         "provider_connection_override.md",
-        include_str!("../src/docs/provider_connection_override.md"),
+        include_str!("../../src/docs/provider_connection_override.md"),
     );
 }

@@ -7,6 +7,8 @@ pub fn workflow() -> TextFile {
         .on(Triggers::new().push(["main"]).pull_request())
         .permission("contents", "read")
         .env("CARGO_INCREMENTAL", "0")
+        .env("CARGO_PROFILE_DEV_DEBUG", "0")
+        .env("CARGO_PROFILE_TEST_DEBUG", "0")
         .job(tooling_job("fmt", "Formatting").step(run("Check formatting", "just fmt-check")))
         .job(compiling_job("lint", "Clippy", 15).step(run("Clippy check", "just lint")))
         .job(compiling_job("test", "Test", 30).step(run("Run tests", "just test")))
