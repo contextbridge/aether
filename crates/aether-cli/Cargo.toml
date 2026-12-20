@@ -27,6 +27,10 @@ path = "src/lib.rs"
 name = "aether"
 path = "src/main.rs"
 
+[package.metadata.cargo-machete]
+# Enables release_max_level_info for transitive log users.
+ignored = ["log"]
+
 [features]
 testing = ["foxfire-acp/testing", "mcp_utils/testing", "aether-core/testing", "utils/testing"]
 
