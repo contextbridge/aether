@@ -58,7 +58,7 @@ impl AnthropicStreamBuilder {
     }
 
     pub(crate) fn tool_start(self, index: u32, id: &str, name: &str) -> Self {
-        self.block_start(index, &json!({ "type": "tool_use", "id": id, "name": name }))
+        self.block_start(index, &json!({ "type": "tool_use", "id": id, "name": name, "input": {} }))
     }
 
     pub(crate) fn tool_delta(self, index: u32, partial_json: &str) -> Self {
