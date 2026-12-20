@@ -7,10 +7,10 @@ use aether_doctest::assert_json_examples;
 
 #[test]
 fn prompt_source_examples_parse() {
-    assert_json_examples::<PromptSource>("prompt_source.md", include_str!("../src/docs/prompt_source.md"));
+    assert_json_examples::<PromptSource>("prompt_source.md", include_str!("../../src/docs/prompt_source.md"));
 }
 
 #[test]
 fn tool_filter_examples_parse() {
-    assert_json_examples::<ToolFilter>("tool_filter.md", include_str!("../src/docs/tool_filter.md"));
+    assert_json_examples::<ToolFilter>("tool_filter.md", include_str!("../../src/docs/tool_filter.md"));
 }
