@@ -1,6 +1,6 @@
 [package]
 name = "aether-sessions"
-version = "0.4.18"
+version = "0.4.19"
 edition = "2024"
 description = "Persisted session logs and transcript reconstruction for Aether"
 license = "MIT"
@@ -20,8 +20,8 @@ testing = ["dep:tempfile"]
 [dependencies]
 agent-client-protocol = { workspace = true }
 foxfire-acp = { workspace = true, default-features = false, features = ["protocol"] }
-aether-core = { package = "aether-agent-core", path = "../aether-core", version = "0.10.16" }
-llm = { package = "aether-llm", path = "../llm", version = "0.10.13" }
+aether-core = { package = "aether-agent-core", path = "../aether-core", version = "0.10.17" }
+llm = { package = "aether-llm", path = "../llm", version = "0.10.14" }
 chrono = { workspace = true, optional = true }
 futures = { workspace = true, optional = true }
 serde = { workspace = true }

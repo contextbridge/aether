@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.10.14](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.13...aether-llm-v0.10.14) - 2026-12-20
+
+### Fixed
+
+- *(llm)* complete empty Claude tool inputs as JSON objects ([#789](https://github.com/contextbridge/aether/pull/789))
+
+### Other
+
+- *(build)* reduce Rust debug info and integration test linking ([#787](https://github.com/contextbridge/aether/pull/787))
+
 ## [0.10.13](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.12...aether-llm-v0.10.13) - 2026-12-16
 
 ### Other

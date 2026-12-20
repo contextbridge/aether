@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.19](https://github.com/contextbridge/aether/compare/aether-sessions-v0.4.18...aether-sessions-v0.4.19) - 2026-12-20
+
+### Other
+
+- *(build)* reduce Rust debug info and integration test linking ([#787](https://github.com/contextbridge/aether/pull/787))
+
 ## [0.4.18](https://github.com/contextbridge/aether/compare/aether-sessions-v0.4.17...aether-sessions-v0.4.18) - 2026-12-16
 
 ### Other
