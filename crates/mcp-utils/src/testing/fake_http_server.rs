@@ -46,6 +46,10 @@ impl FakeHttpServer {
         Transport::Http { url: self.url.clone(), headers, auth }
     }
 
+    pub(super) fn issuer(&self) -> &str {
+        self.url.strip_suffix("/mcp").expect("the fake MCP server URL ends with /mcp")
+    }
+
     /// Every request received so far, including rejected ones.
     pub fn requests(&self) -> Vec<RecordedRequest> {
         self.requests.borrow().clone()

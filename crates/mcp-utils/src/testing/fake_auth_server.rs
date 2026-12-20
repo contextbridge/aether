@@ -43,6 +43,10 @@ impl FakeAuthServer {
         self.grants.revoked.fetch_add(1, Ordering::Relaxed);
     }
 
+    pub fn issuer(&self) -> &str {
+        self.http.issuer()
+    }
+
     pub fn transport(&self) -> Transport {
         self.transport_with(HttpAuth::OAuth(client_metadata()))
     }
