@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.17](https://github.com/contextbridge/aether/compare/aether-agent-core-v0.10.16...aether-agent-core-v0.10.17) - 2026-12-20
+
+### Fixed
+
+- *(agent-core)* keep fully deferred MCP servers off the first prompt path ([#785](https://github.com/contextbridge/aether/pull/785))
+
+### Other
+
+- *(build)* reduce Rust debug info and integration test linking ([#787](https://github.com/contextbridge/aether/pull/787))
+
 ## [0.10.16](https://github.com/contextbridge/aether/compare/aether-agent-core-v0.10.15...aether-agent-core-v0.10.16) - 2026-12-16
 
 ### Other

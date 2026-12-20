@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.8](https://github.com/contextbridge/aether/compare/aether-llm-codegen-v0.3.7...aether-llm-codegen-v0.3.8) - 2026-12-20
+
+### Other
+
+- *(build)* reduce Rust debug info and integration test linking ([#787](https://github.com/contextbridge/aether/pull/787))
+
 ## [0.3.7](https://github.com/contextbridge/aether/compare/aether-llm-codegen-v0.3.6...aether-llm-codegen-v0.3.7) - 2026-12-16
 
 ### Other

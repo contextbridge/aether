@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.8.6](https://github.com/contextbridge/aether/compare/aether-mcp-utils-v0.8.5...aether-mcp-utils-v0.8.6) - 2026-12-20
+
+### Fixed
+
+- *(agent-core)* keep fully deferred MCP servers off the first prompt path ([#785](https://github.com/contextbridge/aether/pull/785))
+
+### Other
+
+- *(build)* reduce Rust debug info and integration test linking ([#787](https://github.com/contextbridge/aether/pull/787))
+
 ## [0.8.5](https://github.com/contextbridge/aether/compare/aether-mcp-utils-v0.8.4...aether-mcp-utils-v0.8.5) - 2026-12-16
 
 ### Other
