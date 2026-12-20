@@ -115,6 +115,9 @@ testcontainers = "0.28.0"
 [profile.dev]
 debug = 1
 
+[profile.dev.package."*"]
+debug = 0
+
 [profile.dist]
 inherits = "release"
 lto = "thin"
