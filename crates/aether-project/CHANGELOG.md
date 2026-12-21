@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.6.18](https://github.com/contextbridge/aether/compare/aether-project-v0.6.17...aether-project-v0.6.18) - 2026-12-21
+
+### Other
+
+- update Cargo.lock dependencies
+
 ## [0.6.17](https://github.com/contextbridge/aether/compare/aether-project-v0.6.16...aether-project-v0.6.17) - 2026-12-20
 
 ### Other

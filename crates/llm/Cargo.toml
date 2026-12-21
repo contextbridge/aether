@@ -1,6 +1,6 @@
 [package]
 name = "aether-llm"
-version = "0.10.14"
+version = "0.10.15"
 edition = "2024"
 description = "Multi-provider LLM abstraction layer for the Aether AI agent framework"
 license = "MIT"
@@ -72,7 +72,7 @@ oauth2 = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
 
 [build-dependencies]
-llm-codegen = { package = "aether-llm-codegen", path = "../llm-codegen", version = "0.3.8" }
+llm-codegen = { package = "aether-llm-codegen", path = "../llm-codegen", version = "0.3.9" }
 
 [dev-dependencies]
 aether-doctest = { path = "../doctest" }

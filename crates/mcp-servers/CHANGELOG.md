@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.18](https://github.com/contextbridge/aether/compare/aether-mcp-servers-v0.9.17...aether-mcp-servers-v0.9.18) - 2026-12-21
+
+### Other
+
+- update Cargo.lock dependencies
+
 ## [0.9.17](https://github.com/contextbridge/aether/compare/aether-mcp-servers-v0.9.16...aether-mcp-servers-v0.9.17) - 2026-12-20
 
 ### Other
