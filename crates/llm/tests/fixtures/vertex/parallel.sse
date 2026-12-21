@@ -1,0 +1,6 @@
+data: {"candidates":[{"content":{"parts":[{"text":"Check","thought":true},{"text":"Read "},{"text":"both","thoughtSignature":"text-sig"}]}}]}
+
+data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"read","args":{"path":"a"}},"thoughtSignature":"call-sig"},{"functionCall":{"id":"native","name":"read","args":{"path":"b"}}}]},"finishReason":"STOP"}]}
+
+data: {"usageMetadata":{"promptTokenCount":20,"cachedContentTokenCount":5,"candidatesTokenCount":10,"thoughtsTokenCount":8}}
+
