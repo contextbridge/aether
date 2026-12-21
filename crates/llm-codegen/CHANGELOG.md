@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.9](https://github.com/contextbridge/aether/compare/aether-llm-codegen-v0.3.8...aether-llm-codegen-v0.3.9) - 2026-12-21
+
+### Added
+
+- *(llm)* add Vertex AI provider for Gemini 4 ([#792](https://github.com/contextbridge/aether/pull/792))
+
 ## [0.3.8](https://github.com/contextbridge/aether/compare/aether-llm-codegen-v0.3.7...aether-llm-codegen-v0.3.8) - 2026-12-20
 
 ### Other

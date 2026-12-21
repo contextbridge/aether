@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.20](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.19...aether-agent-cli-v0.10.20) - 2026-12-21
+
+### Added
+
+- *(llm)* add Vertex AI provider for Gemini 4 ([#792](https://github.com/contextbridge/aether/pull/792))
+
 ## [0.10.19](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.18...aether-agent-cli-v0.10.19) - 2026-12-20
 
 ### Other
