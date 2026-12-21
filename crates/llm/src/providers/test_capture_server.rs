@@ -223,6 +223,7 @@ impl CaptureServer {
         let app = Router::new()
             .route("/responses", post(capture).get(upgrade))
             .route("/v1/messages", post(capture))
+            .route("/v1/projects/{project}/locations/{location}/publishers/google/models/{method}", post(capture))
             .route("/chat/completions", post(capture))
             .route("/v1/chat/completions", post(capture))
             .route("/model/{model}/converse-stream", post(capture))

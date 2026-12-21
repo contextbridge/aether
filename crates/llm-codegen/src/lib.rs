@@ -126,6 +126,8 @@ struct ProviderConfig {
     extra_source_ids: &'static [&'static str],
     /// When set, the provider exposes only these models (e.g. subscription-gated providers).
     explicit_models: Option<&'static [ExplicitModel]>,
+    /// Only models whose IDs start with this are exposed.
+    model_prefix: &'static str,
     /// Our Rust enum name (e.g. "Gemini")
     enum_name: &'static str,
     /// Our internal provider name used for parsing (e.g. "gemini")
@@ -231,6 +233,7 @@ impl ProviderConfig {
             source_dev_id: None,
             extra_source_ids: &[],
             explicit_models: None,
+            model_prefix: "",
             enum_name,
             parser_name,
             genai_provider_name: parser_name,
@@ -321,6 +324,17 @@ const PROVIDERS: &[ProviderConfig] = &[
         source_dev_id: Some("fireworks-ai"),
         reasoning_off: ReasoningOff::Effort,
         ..ProviderConfig::standard("fireworks", "Fireworks", "fireworks", "Fireworks AI", Some("FIREWORKS_API_KEY"))
+    },
+    ProviderConfig {
+        model_prefix: "gemini-4-",
+        genai_provider_name: "gcp.vertex_ai",
+        ..ProviderConfig::standard(
+            "google-vertex",
+            "Vertex",
+            "vertex",
+            "Google Vertex AI",
+            Some("GOOGLE_VERTEX_PROJECT"),
+        )
     },
     ProviderConfig {
         genai_provider_name: "gcp.gemini",
@@ -534,6 +548,7 @@ fn collect_models_from(
         .values()
         .filter(|m| m.tool_call == Some(true))
         .filter(|m| !is_alias(&m.id))
+        .filter(|m| m.id.starts_with(cfg.model_prefix))
         .filter(|m| cfg.explicit_models.is_none() || explicit_model(&m.id).is_some())
         .map(|m| {
             let input_modalities =

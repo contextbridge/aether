@@ -4,6 +4,18 @@ use serde_json::json;
 use tempfile::NamedTempFile;
 
 #[test]
+fn vertex_lists_only_native_gemini_four_models() {
+    let mut data = Catalog::new();
+    data.models("google-vertex", [Model::new("gemini-4-neon"), Model::new("gemini-2.5-flash"), Model::new("partner")]);
+    let output = data.generate().unwrap();
+    let docs = &output.provider_docs["google-vertex"];
+    assert!(docs.contains("GOOGLE_VERTEX_PROJECT"));
+    assert!(docs.contains("gemini-4-neon"));
+    assert!(!docs.contains("gemini-2.5-flash"));
+    assert!(!docs.contains("partner"));
+}
+
+#[test]
 fn generated_variants_pascal_case_model_ids() {
     let mut data = Catalog::new();
     for (id, variant) in [
@@ -462,6 +474,7 @@ impl Catalog {
             "deepseek",
             "fireworks-ai",
             "google",
+            "google-vertex",
             "moonshotai",
             "openai",
             "openrouter",

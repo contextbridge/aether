@@ -25,6 +25,7 @@ workspace = true
 
 [features]
 default = []
+vertex = ["dep:google-cloud-auth", "dep:http"]
 bedrock = [
     "dep:aether-auth",
     "aether-auth/sigv4",
@@ -37,6 +38,8 @@ bedrock = [
 codex = ["dep:aether-auth", "dep:oauth2", "dep:base64", "dep:url"]
 
 [dependencies]
+google-cloud-auth = { workspace = true, optional = true }
+http = { workspace = true, optional = true }
 async-stream = { workspace = true }
 aws-config = { workspace = true, optional = true }
 aws-credential-types = { workspace = true, optional = true }

@@ -9,6 +9,15 @@ Each provider implements [`StreamingModelProvider`](crate::StreamingModelProvide
 | [`generic`] | Anthropic, `OpenAI`, Xiaomi `MiMo`, `DeepSeek`, Fireworks AI, Microsoft Foundry, Moonshot, ZAI, Google Gemini, `OpenRouter`, Ollama, llama.cpp | varies (none for local) | -- |
 | [`bedrock`] | AWS Bedrock | AWS credentials | `bedrock` |
 | [`codex`] | `OpenAI` Codex (OAuth) | -- (OAuth) | `codex` |
+| `vertex` | Google Vertex AI | `GOOGLE_VERTEX_PROJECT` and Google ADC | `vertex` |
+
+# Vertex AI
+
+Set `GOOGLE_VERTEX_PROJECT` and optionally `GOOGLE_VERTEX_LOCATION` (default `global`). Use
+`gcloud auth application-default login` locally or point `GOOGLE_APPLICATION_CREDENTIALS` at a
+workload identity federation configuration. Select `vertex:gemini-4-neon` for the native Gemini
+`streamGenerateContent` API. The provider requests fresh authorization headers from ADC on each
+turn. It does not use `GEMINI_API_KEY`, custom endpoint URLs or API key overrides.
 
 # Generic providers
 

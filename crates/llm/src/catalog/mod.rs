@@ -257,6 +257,7 @@ impl Provider {
             Self::Ollama => &["OLLAMA_HOST"],
             Self::LlamaCpp => &["LLAMA_CPP_HOST"],
             Self::Bedrock => AWS_ENV_VARS,
+            Self::Vertex => &["GOOGLE_VERTEX_LOCATION", "GOOGLE_APPLICATION_CREDENTIALS"],
             _ => &[],
         };
         self.required_env_var().into_iter().chain(overrides.iter().copied()).collect()
@@ -518,6 +519,7 @@ mod tests {
             ("openrouter:anthropic/claude-opus-4.6", Some("OPENROUTER_API_KEY")),
             ("zai:glm-4.5", Some("ZAI_API_KEY")),
             ("xiaomi:mimo-v2.6-pro", Some("XIAOMI_API_KEY")),
+            ("vertex:gemini-4-neon", Some("GOOGLE_VERTEX_PROJECT")),
             ("codex:gpt-5.5", None),
             ("bedrock:anthropic.claude-sonnet-4-5-20250929-v1:0", None),
         ];

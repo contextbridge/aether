@@ -95,6 +95,7 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 libc = "0.2"
 
 # File system and pattern matching
+google-cloud-auth = "1.20"
 glob = "0.3"
 globset = "0.4"
 

@@ -15,3 +15,5 @@ pub(crate) mod response_stream;
 #[cfg(test)]
 pub(crate) mod test_capture_server;
 pub(crate) mod turns;
+#[cfg(feature = "vertex")]
+pub(crate) mod vertex;

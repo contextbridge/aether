@@ -5,6 +5,8 @@ use crate::providers::bedrock::BedrockProvider;
 #[cfg(feature = "codex")]
 use crate::providers::codex::CodexProvider;
 use crate::providers::generic::{self, GenericProvider};
+#[cfg(feature = "vertex")]
+use crate::providers::vertex::VertexProvider;
 use crate::{
     LlmError, ProviderConnectionConfig, ProviderConnectionOverrides, StreamingModelProvider,
     alloyed::AlloyedModelProvider,
@@ -36,6 +38,11 @@ impl Default for ModelProviderParser {
                 |connection| async move { Ok(BedrockProvider::new(connection).await) },
                 BedrockProvider::with_model,
             );
+        }
+
+        #[cfg(feature = "vertex")]
+        {
+            parser = parser.register_sync("vertex", |config| VertexProvider::new(&config), VertexProvider::with_model);
         }
 
         parser
