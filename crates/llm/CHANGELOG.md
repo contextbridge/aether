@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.10.16](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.15...aether-llm-v0.10.16) - 2026-12-22
+
+### Other
+
+- *(llm)* refresh model catalog from models.dev ([#798](https://github.com/contextbridge/aether/pull/798))
+
 ## [0.10.15](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.14...aether-llm-v0.10.15) - 2026-12-21
 
 ### Added
