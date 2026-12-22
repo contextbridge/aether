@@ -1,6 +1,6 @@
 [package]
 name = "aether-agent-cli"
-version = "0.10.20"
+version = "0.10.21"
 edition = "2024"
 description = "CLI and ACP server for the Aether AI coding agent"
 license = "MIT"
@@ -37,13 +37,13 @@ testing = ["foxfire-acp/testing", "mcp_utils/testing", "aether-core/testing", "u
 [dependencies]
 aether-auth = { path = "../aether-auth", version = "0.1.23", features = ["keyring"] }
 base64 = { workspace = true }
-aether-core = { package = "aether-agent-core", path = "../aether-core", version = "0.10.18" }
+aether-core = { package = "aether-agent-core", path = "../aether-core", version = "0.10.19" }
 aether-sessions = { workspace = true }
-aether-project = { path = "../aether-project", version = "0.6.18" }
-aether-telemetry = { path = "../aether-telemetry", version = "0.3.38" }
-llm = { package = "aether-llm", path = "../llm", features = ["bedrock", "codex", "vertex"], version = "0.10.15" }
+aether-project = { path = "../aether-project", version = "0.6.19" }
+aether-telemetry = { path = "../aether-telemetry", version = "0.3.39" }
+llm = { package = "aether-llm", path = "../llm", features = ["bedrock", "codex", "vertex"], version = "0.10.16" }
 mcp_utils = { package = "aether-mcp-utils", path = "../mcp-utils", version = "0.8.6" }
-mcp-servers = { package = "aether-mcp-servers", path = "../mcp-servers", features = ["subagents"], version = "0.9.18" }
+mcp-servers = { package = "aether-mcp-servers", path = "../mcp-servers", features = ["subagents"], version = "0.9.19" }
 foxfire-tui = { workspace = true }
 ratatui = { workspace = true }
 foxfire-acp = { workspace = true, features = ["websocket"] }
