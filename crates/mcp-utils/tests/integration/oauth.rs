@@ -177,7 +177,7 @@ async fn rejected_client_during_a_tool_call_requires_sign_in() {
     let server = math_auth_server().await;
     let (gateway, mut host, store) = refresh_gateway(&server, client_metadata(), "invalid_client").await;
     sign_in(&gateway, &mut host).await;
-    store.save("mcp:linear", expired_grant(CLIENT_METADATA_URL, "invalid_client")).await.unwrap();
+    store.save("mcp:linear", expired_grant(CLIENT_METADATA_URL, &server.issuer(), "invalid_client")).await.unwrap();
 
     let result = call(gateway.servers()[0].client(), "add_numbers", json!({"a": 1, "b": 2})).await;
     assert!(result.is_err());
@@ -190,7 +190,10 @@ async fn temporary_refresh_failures_preserve_credentials_and_allow_manual_sign_i
     let (gateway, mut host, store) = refresh_gateway(&server, client_metadata(), "temporarily_unavailable").await;
     let status = &gateway.statuses()[0];
     assert!(matches!(status.status, McpServerStatus::Failed { .. }));
-    assert_eq!(store.load("mcp:linear").await.unwrap(), Some(expired_grant("old-client", "temporarily_unavailable")));
+    assert_eq!(
+        store.load("mcp:linear").await.unwrap(),
+        Some(expired_grant("old-client", &server.issuer(), "temporarily_unavailable"))
+    );
     assert!(status.can_authenticate());
     sign_in(&gateway, &mut host).await;
 }
@@ -431,7 +434,9 @@ async fn refresh_gateway(
     settings: OAuthSettings,
     error: &str,
 ) -> (McpGateway, mpsc::Receiver<Elicitation>, Arc<MemoryCredentialStore>) {
-    let store = Arc::new(MemoryCredentialStore::new().with_value("mcp:linear", expired_grant("old-client", error)));
+    let store = Arc::new(
+        MemoryCredentialStore::new().with_value("mcp:linear", expired_grant("old-client", &server.issuer(), error)),
+    );
     let (options, host) = elicitation_host();
     let mut spec = server.spec("linear");
     spec.transport = server.transport_with(HttpAuth::OAuth(settings));
@@ -440,9 +445,9 @@ async fn refresh_gateway(
     (gateway, host, store)
 }
 
-fn expired_grant(client_id: &str, refresh_error: &str) -> serde_json::Value {
+fn expired_grant(client_id: &str, issuer: &str, refresh_error: &str) -> serde_json::Value {
     json!({
-        "client_id": client_id, "token_received_at": 0,
+        "client_id": client_id, "issuer": issuer, "token_received_at": 0,
         "token_response": {"access_token": "expired", "token_type": "Bearer", "expires_in": 1, "refresh_token": refresh_error},
     })
 }
