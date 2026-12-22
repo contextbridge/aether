@@ -31,7 +31,7 @@
   },
   "devDependencies": {
     "@types/dockerode": "^4.0.2",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },
