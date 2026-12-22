@@ -83,7 +83,14 @@ impl MantleClient {
         debug!(model, url, auth = %self.auth, "Sending Bedrock responses request");
 
         let encoded = serde_json::to_vec(&body)?;
-        let headers = self.auth.headers("POST", &url, &encoded).await?;
+        let mut headers = self.auth.headers("POST", &url, &encoded).await?;
+        // Runtime and Mantle use separate project namespaces, even on the same Responses API.
+        if base_url_template.starts_with("https://bedrock-runtime.")
+            && let Some(id) = target.project_id()?
+        {
+            let project = id.parse().map_err(|_| LlmError::InvalidArgument("Invalid Bedrock project ID".into()))?;
+            headers.insert("openai-project", project);
+        }
         post_sse(&self.http, &url, headers, &body, responses_code).await
     }
 }

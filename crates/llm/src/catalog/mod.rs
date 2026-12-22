@@ -297,7 +297,10 @@ impl FromStr for Provider {
     }
 }
 
+pub(crate) const BEDROCK_PROJECT_ID_ENV: &str = "AETHER_BEDROCK_PROJECT_ID";
+
 const AWS_ENV_VARS: &[&str] = &[
+    BEDROCK_PROJECT_ID_ENV,
     "AWS_ACCESS_KEY_ID",
     "AWS_BEARER_TOKEN_BEDROCK",
     "AWS_DEFAULT_REGION",

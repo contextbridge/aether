@@ -195,6 +195,10 @@ If you route traffic through an inference profile, configure the profile ARN as 
 
 Do not use `bedrock:arn:aws:bedrock:...` as the model. The ARN only identifies the request target; it does not tell Aether which model capabilities or context window to use.
 
+To select a [Bedrock Runtime project](https://docs.aws.amazon.com/bedrock/latest/userguide/projects.html), use `--provider bedrock.project-id=proj_abc`, `providers.bedrock.projectId`, or `AETHER_BEDROCK_PROJECT_ID` (highest priority first). Bedrock uses the default project only when none is specified. Aether never retries a rejected request without its project ID.
+
+Projects apply to Runtime Invoke, Converse, and Responses requests, not Mantle. Grant access to both the regional project and the model or system cross-region profile. Don't combine a project with an application inference profile.
+
 #### Models served by the Responses API
 
 Some Bedrock models are not available through the Converse API. Aether routes these to OpenAI-compatible Responses endpoints instead. The model catalog decides the transport and endpoint automatically based on the model ID, so you configure them exactly like any other Bedrock model:
@@ -212,7 +216,7 @@ Some Bedrock models are not available through the Converse API. Aether routes th
 }
 ```
 
-Catalog IDs that use the Responses transport include the `openai.gpt-5.6-*`, `openai.gpt-6-*`, `openai.gpt-5.5`, `openai.gpt-5.4`, `xai.grok-4.3`, and `openai.gpt-oss-*` families (for example, `bedrock:openai.gpt-5.5` or `bedrock:openai.gpt-oss-120b`). All other Bedrock models use the Converse API described above.
+Catalog IDs that use the Responses transport include the `openai.gpt-5.6-*`, `openai.gpt-6-*`, `openai.gpt-5.5`, `openai.gpt-5.4`, `xai.grok-4.3`, and `openai.gpt-oss-*` families (for example, `bedrock:openai.gpt-5.5` or `bedrock:openai.gpt-oss-120b`). Aether uses Invoke for Claude models and Converse for other models without a transport override.
 
 Requests go to one of two endpoints depending on the model ID:
 
@@ -226,7 +230,7 @@ Responses-transport requests authenticate with the first available scheme:
 
 The endpoint region is resolved from `AWS_REGION` (then `AWS_DEFAULT_REGION`), defaulting to `us-east-1`.
 
-Inference profiles are a Converse-API feature and do not apply to Responses-transport models. If you set `inferenceProfileArn` alongside a Mantle model, Aether ignores it.
+Responses requests use the selected model ID and ignore `inferenceProfileArn`.
 
 ### Ollama
 
@@ -302,6 +306,7 @@ The top-level `providers` object (or per-agent `providers`) overrides how Aether
 | `models`              | Exact model IDs without the provider prefix. Setting `models` on any provider enables an allowlist across all providers. |
 | `requestModel`        | Overrides the model id sent in requests without changing the catalog identity used for capabilities, context window, and display. |
 | `inferenceProfileArn` | Bedrock application inference profile ARN to route requests through.       |
+| `projectId`           | Bedrock Runtime project ID. Overrides `AETHER_BEDROCK_PROJECT_ID`. |
 | `idleTimeoutSecs`     | Seconds the provider may stay silent, before responding or between stream events, before the request fails with a retryable timeout. Defaults to 300; raise it for slow local models. |
 | `transport`           | How Responses API requests travel: `websocket` or `http`. OpenAI and Codex default to `websocket`, where a turn that continues the previous one sends only what is new; a provider with a custom `url` defaults to `http`. An endpoint that refuses the WebSocket upgrade falls back to HTTP automatically. |
 

@@ -37,3 +37,5 @@ Pin a Bedrock application inference profile:
 ```json
 { "inferenceProfileArn": "arn:aws:bedrock:us-west-2:000000000000:application-inference-profile/abc" }
 ```
+
+Alternatively, set `projectId` to a Bedrock Runtime project ID. This overrides `AETHER_BEDROCK_PROJECT_ID` and does not apply to Mantle.

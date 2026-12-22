@@ -64,6 +64,7 @@ async fn send(
     let response = client
         .invoke_model_with_response_stream()
         .model_id(target.request_id())
+        .set_project_identifier(target.project_id()?)
         .content_type("application/json")
         .accept("application/json")
         .body(Blob::new(serde_json::to_vec(&body)?))
