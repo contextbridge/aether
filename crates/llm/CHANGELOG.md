@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.10.17](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.16...aether-llm-v0.10.17) - 2026-12-22
+
+### Added
+
+- *(llm)* support named Bedrock Runtime projects ([#802](https://github.com/contextbridge/aether/pull/802))
+
 ## [0.10.16](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.15...aether-llm-v0.10.16) - 2026-12-22
 
 ### Other
