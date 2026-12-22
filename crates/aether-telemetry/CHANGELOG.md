@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.40](https://github.com/contextbridge/aether/compare/aether-telemetry-v0.3.39...aether-telemetry-v0.3.40) - 2026-12-22
+
+### Other
+
+- updated the following local packages: aether-llm, aether-agent-core
+
 ## [0.3.39](https://github.com/contextbridge/aether/compare/aether-telemetry-v0.3.38...aether-telemetry-v0.3.39) - 2026-12-22
 
 ### Other

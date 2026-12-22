@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.22](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.21...aether-agent-cli-v0.10.22) - 2026-12-22
+
+### Added
+
+- *(llm)* support named Bedrock Runtime projects ([#802](https://github.com/contextbridge/aether/pull/802))
+
 ## [0.10.21](https://github.com/contextbridge/aether/compare/aether-agent-cli-v0.10.20...aether-agent-cli-v0.10.21) - 2026-12-22
 
 ### Other
