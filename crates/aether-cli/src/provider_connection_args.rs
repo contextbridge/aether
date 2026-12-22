@@ -8,7 +8,7 @@ use llm::{ProviderAuthMode, ProviderConnectionOverride, ProviderConnectionOverri
 pub struct ProviderConnectionArgs {
     #[arg(
         long = "provider",
-        value_name = "PROVIDER.url=URL|PROVIDER.auth=default|none|PROVIDER.request-model=MODEL|PROVIDER.idle-timeout-secs=SECS|PROVIDER.transport=http|websocket|bedrock.inference-profile-arn=ARN"
+        value_name = "PROVIDER.url=URL|PROVIDER.auth=default|none|PROVIDER.request-model=MODEL|PROVIDER.idle-timeout-secs=SECS|PROVIDER.transport=http|websocket|bedrock.inference-profile-arn=ARN|bedrock.project-id=ID"
     )]
     pub providers: Vec<ProviderArg>,
 }
@@ -33,14 +33,14 @@ impl FromStr for ProviderArg {
     type Err = String;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        let (key, setting) = split_key_value(value)?;
-        let (provider, field) = key
-            .split_once('.')
-            .ok_or_else(|| "provider override must be PROVIDER.url=URL, PROVIDER.auth=default|none, PROVIDER.request-model=MODEL, PROVIDER.idle-timeout-secs=SECS, PROVIDER.transport=http|websocket, or bedrock.inference-profile-arn=ARN".to_string())?;
-
-        validate_provider(provider)?;
+        const USAGE: &str = "provider override must be PROVIDER.FIELD=VALUE";
+        let (key, setting) = value.split_once('=').ok_or(USAGE)?;
+        let (provider, field) = key.split_once('.').ok_or(USAGE)?;
+        if provider.trim().is_empty() {
+            return Err("provider name cannot be empty".into());
+        }
         if setting.trim().is_empty() {
-            return Err("provider value cannot be empty".to_string());
+            return Err("provider value cannot be empty".into());
         }
 
         let connection = match field {
@@ -52,33 +52,16 @@ impl FromStr for ProviderArg {
             "request-model" => ProviderConnectionOverride::request_model(setting),
             "idle-timeout-secs" => ProviderConnectionOverride::idle_timeout_secs(parse_idle_timeout_secs(setting)?),
             "transport" => ProviderConnectionOverride::transport(parse_transport(setting)?),
-            "inference-profile-arn" => {
-                if provider != "bedrock" {
-                    return Err("inference-profile-arn is only supported for the bedrock provider".to_string());
-                }
-                ProviderConnectionOverride::inference_profile_arn(setting)
+            "project-id" | "inference-profile-arn" if provider != "bedrock" => {
+                return Err(format!("{field} is only supported for the bedrock provider"));
             }
-            _ => {
-                return Err(
-                    "provider override field must be url, auth, request-model, idle-timeout-secs, transport, or inference-profile-arn"
-                        .to_string()
-                );
-            }
+            "project-id" => ProviderConnectionOverride::project_id(setting),
+            "inference-profile-arn" => ProviderConnectionOverride::inference_profile_arn(setting),
+            _ => return Err(format!("unknown provider override field: {field}")),
         };
 
         Ok(Self { provider: provider.to_string(), connection })
     }
-}
-
-fn split_key_value(value: &str) -> Result<(&str, &str), String> {
-    value.split_once('=').ok_or_else(|| "provider override must be PROVIDER.FIELD=VALUE".to_string())
-}
-
-fn validate_provider(provider: &str) -> Result<(), String> {
-    if provider.trim().is_empty() {
-        return Err("provider name cannot be empty".to_string());
-    }
-    Ok(())
 }
 
 fn validate_url(url: &str) -> Result<(), String> {
@@ -181,19 +164,16 @@ mod tests {
     }
 
     #[test]
-    fn parses_bedrock_inference_profile_arn() {
-        let arg: ProviderArg =
-            "bedrock.inference-profile-arn=arn:aws:bedrock:us-west-2:000000000000:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0"
-                .parse()
-                .unwrap();
+    fn parses_bedrock_routing_options() {
+        let project: ProviderArg = "bedrock.project-id=proj_agent".parse().unwrap();
+        assert_eq!(project.provider, "bedrock");
+        assert_eq!(project.connection.project_id.as_deref(), Some("proj_agent"));
 
-        assert_eq!(arg.provider, "bedrock");
-        assert_eq!(
-            arg.connection.inference_profile_arn.as_deref(),
-            Some(
-                "arn:aws:bedrock:us-west-2:000000000000:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0"
-            )
-        );
+        let arn =
+            "arn:aws:bedrock:us-west-2:000000000000:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0";
+        let profile: ProviderArg = format!("bedrock.inference-profile-arn={arn}").parse().unwrap();
+        assert_eq!(profile.provider, "bedrock");
+        assert_eq!(profile.connection.inference_profile_arn.as_deref(), Some(arn));
     }
 
     #[test]
@@ -206,6 +186,8 @@ mod tests {
         assert!("bedrock.auth=disabled".parse::<ProviderArg>().is_err());
         assert!("ollama.idle-timeout-secs=0".parse::<ProviderArg>().is_err());
         assert!("ollama.idle-timeout-secs=soon".parse::<ProviderArg>().is_err());
+        assert!("openai.project-id=proj_agent".parse::<ProviderArg>().is_err());
+        assert!("bedrock.project-id=".parse::<ProviderArg>().is_err());
         assert!("bedrock.region=us-west-2".parse::<ProviderArg>().is_err());
         assert!("openai.inference-profile-arn=arn:aws:bedrock:us-west-2:000000000000:application-inference-profile/000000000000".parse::<ProviderArg>().is_err());
     }

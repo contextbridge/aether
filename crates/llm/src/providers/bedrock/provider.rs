@@ -1,10 +1,10 @@
 use super::mantle::{MantleAuth, MantleClient};
 use super::{converse, invoke};
-use crate::catalog::Provider;
 use crate::catalog::transport::ModelTransport;
+use crate::catalog::{BEDROCK_PROJECT_ID_ENV, Provider};
 use crate::provider::{LlmResponseStream, StreamingModelProvider, validate_reasoning};
 use crate::providers::response_stream::error_stream;
-use crate::{Context, LlmModel, ProviderAuthMode, ProviderConnectionConfig};
+use crate::{Context, LlmError, LlmModel, ProviderAuthMode, ProviderConnectionConfig, Result};
 use aws_config::Region;
 use aws_credential_types::provider::SharedCredentialsProvider;
 use aws_sdk_bedrockruntime::config::{BehaviorVersion, Credentials};
@@ -30,11 +30,12 @@ pub struct BedrockProvider {
     idle_timeout: Duration,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct ModelTarget {
     pub(crate) model: String,
     pub(crate) identity: Option<LlmModel>,
     pub(crate) inference_profile_arn: Option<String>,
+    project_id: Option<String>,
 }
 
 impl BedrockProvider {
@@ -76,17 +77,17 @@ impl BedrockProvider {
     }
 
     fn from_parts(client: Client, region: String, auth: MantleAuth, connection: ProviderConnectionConfig) -> Self {
-        let mantle = MantleClient::new(region, auth, connection.base_url.clone());
-        Self {
-            client,
-            mantle,
-            target: ModelTarget::new(DEFAULT_MODEL, connection.inference_profile_arn),
-            idle_timeout: connection.idle_timeout,
-        }
+        let ProviderConnectionConfig { base_url, inference_profile_arn, project_id, idle_timeout, .. } = connection;
+        let mantle = MantleClient::new(region, auth, base_url);
+        let project_id =
+            project_id.or_else(|| std::env::var_os(BEDROCK_PROJECT_ID_ENV).map(|id| id.to_string_lossy().into_owned()));
+        let target = ModelTarget { inference_profile_arn, project_id, ..Default::default() };
+        Self { client, mantle, target, idle_timeout }.with_model(DEFAULT_MODEL)
     }
 
     pub fn with_model(mut self, model: &str) -> Self {
-        self.target = ModelTarget::new(model, self.target.inference_profile_arn.take());
+        model.clone_into(&mut self.target.model);
+        self.target.identity = LlmModel::parse_for(Provider::Bedrock, model).ok();
         self
     }
 
@@ -104,9 +105,11 @@ impl BedrockProvider {
 }
 
 impl ModelTarget {
-    fn new(model: &str, inference_profile_arn: Option<String>) -> Self {
-        let identity = LlmModel::parse_for(Provider::Bedrock, model).ok();
-        Self { model: model.to_string(), identity, inference_profile_arn }
+    pub(super) fn project_id(&self) -> Result<Option<String>> {
+        if self.project_id.as_ref().is_some_and(|id| id.trim().is_empty()) {
+            return Err(LlmError::InvalidArgument("Bedrock project ID cannot be empty".into()));
+        }
+        Ok(self.project_id.clone())
     }
 
     pub(crate) fn request_id(&self) -> &str {
@@ -196,7 +199,7 @@ mod tests {
     use crate::providers::test_capture_server::{CaptureServer, ResponseSpec, hello_context};
     use crate::reasoning::ReasoningControl;
     use crate::testing::{assistant_message, llm_response, tool_result};
-    use crate::{ChatMessage, LlmError, LlmResponse, StopReason};
+    use crate::{ChatMessage, LlmResponse, StopReason};
     use aws_smithy_eventstream::frame::write_message_to;
     use aws_smithy_types::base64;
     use aws_smithy_types::event_stream::{Header, HeaderValue, Message};
@@ -524,9 +527,13 @@ mod tests {
             .with_header("content-type", "application/json")
             .with_header("x-amzn-errortype", "ValidationException")
             .with_header("x-amzn-requestid", "req-1");
-        let server = CaptureServer::start_with_spec(spec).await;
-        let provider = create_provider(&server.base_url, DEFAULT_MODEL).await;
+        let mut server = CaptureServer::start_with_spec(spec).await;
+        let provider = provider_with_project(&server.base_url, Some("proj_agent")).await;
         let err = provider.stream_response(&hello_context()).next().await.unwrap().unwrap_err();
+        assert!(!err.is_retryable());
+        let requests = server.drain();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].headers["x-amzn-bedrock-projectidentifier"], "proj_agent");
         assert_eq!(
             err.to_string(),
             "API error: Bedrock API error: bad input (status 400, code ValidationException, request_id req-1)"
@@ -682,6 +689,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn blank_project_id_never_sends_an_unscoped_request() {
+        let mut server = CaptureServer::start_responses().await;
+        let provider = provider_with_project(&server.base_url, Some(" ")).await;
+        let err = provider.stream_response(&hello_context()).next().await.unwrap().unwrap_err();
+        assert!(matches!(err, LlmError::InvalidArgument(_)));
+        assert!(server.drain().is_empty());
+    }
+
+    #[tokio::test]
+    async fn runtime_projects_apply_to_invoke_converse_and_responses_but_not_mantle() {
+        let mut server = CaptureServer::start_responses().await;
+        let env = std::env::var(BEDROCK_PROJECT_ID_ENV).ok();
+        for project_id in [None, Some("proj_agent")] {
+            let expected = project_id.or(env.as_deref());
+            let provider = provider_with_project(&server.base_url, project_id).await;
+            for model in [
+                "us.anthropic.claude-opus-5-6",
+                "us.amazon.nova-pro-v1:0",
+                "us.openai.gpt-6.3-astra",
+                "openai.gpt-6.2-sol",
+            ] {
+                let provider = provider.clone().with_model(model);
+                let _ = provider.stream_response(&hello_context()).collect::<Vec<_>>().await;
+            }
+            let requests = server.drain();
+            let [invoke, converse, runtime, mantle] = requests.as_slice() else { panic!("{requests:?}") };
+            assert_eq!(invoke.path, "/model/us.anthropic.claude-opus-5-6/invoke-with-response-stream");
+            assert_eq!(invoke.headers.get("x-amzn-bedrock-projectidentifier").map(|h| h.to_str().unwrap()), expected);
+            assert!(invoke.body.get("projectIdentifier").is_none());
+            assert!(converse.path.ends_with("/converse-stream"));
+            assert_eq!(converse.body.get("projectIdentifier").map(|id| id.as_str().unwrap()), expected);
+            assert!(!converse.headers.contains_key("x-amzn-bedrock-projectidentifier"));
+            assert_eq!(runtime.headers.get("openai-project").map(|h| h.to_str().unwrap()), expected);
+            assert!(!mantle.headers.contains_key("openai-project"));
+        }
+    }
+
+    #[tokio::test]
     async fn separate_inference_profile_arn_is_used_as_request_model_id() {
         let mut server = CaptureServer::start_with_response("{}").await;
         let provider = BedrockProvider::new(ProviderConnectionConfig {
@@ -793,12 +838,16 @@ mod tests {
     }
 
     async fn create_provider(base_url: &str, model: &str) -> BedrockProvider {
+        provider_with_project(base_url, None).await.with_model(model)
+    }
+
+    async fn provider_with_project(base_url: &str, project_id: Option<&str>) -> BedrockProvider {
         BedrockProvider::new(ProviderConnectionConfig {
             base_url: Some(base_url.to_string()),
             auth_mode: ProviderAuthMode::None,
+            project_id: project_id.map(str::to_owned),
             ..Default::default()
         })
         .await
-        .with_model(model)
     }
 }

@@ -38,6 +38,7 @@ pub struct ProviderConnectionConfig {
     pub api_key: Option<ProviderApiKey>,
     pub request_model: Option<String>,
     pub inference_profile_arn: Option<String>,
+    pub project_id: Option<String>,
     pub idle_timeout: Duration,
     pub transport: Option<ResponsesTransport>,
 }
@@ -66,6 +67,9 @@ pub struct ProviderConnectionOverride {
     /// AWS Bedrock application inference profile ARN to route requests through.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inference_profile_arn: Option<String>,
+    /// Bedrock Runtime project ID. Overrides `AETHER_BEDROCK_PROJECT_ID` and does not apply to Mantle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_timeout_secs: Option<NonZeroU64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -100,6 +104,7 @@ impl ProviderConnectionConfig {
             auth_mode: value.auth_mode.unwrap_or_default(),
             request_model: value.request_model,
             inference_profile_arn: value.inference_profile_arn,
+            project_id: value.project_id,
             idle_timeout: value
                 .idle_timeout_secs
                 .map_or(DEFAULT_STREAM_IDLE_TIMEOUT, |secs| Duration::from_secs(secs.get())),
@@ -140,6 +145,10 @@ impl ProviderConnectionOverride {
         Self { inference_profile_arn: Some(arn.into()), ..Self::default() }
     }
 
+    pub fn project_id(id: impl Into<String>) -> Self {
+        Self { project_id: Some(id.into()), ..Self::default() }
+    }
+
     pub fn transport(transport: ResponsesTransport) -> Self {
         Self { transport: Some(transport), ..Self::default() }
     }
@@ -157,6 +166,7 @@ impl ProviderConnectionOverride {
             auth_mode: overrides.auth_mode.or(base.auth_mode),
             request_model: overrides.request_model.or(base.request_model),
             inference_profile_arn: overrides.inference_profile_arn.or(base.inference_profile_arn),
+            project_id: overrides.project_id.or(base.project_id),
             idle_timeout_secs: overrides.idle_timeout_secs.or(base.idle_timeout_secs),
             transport: overrides.transport.or(base.transport),
         };
@@ -254,19 +264,23 @@ mod tests {
 
         assert_eq!(first.config_for("azure-foundry").request_model.as_deref(), Some("second"));
     }
+
     #[test]
-    fn deserializes_bedrock_inference_profile_arn() {
-        let overrides: ProviderConnectionOverrides = serde_json::from_str(
-            r#"{"bedrock":{"inferenceProfileArn":"arn:aws:bedrock:us-west-2:000000000000:application-inference-profile/000000000000"}}"#,
-        )
-        .unwrap();
+    fn project_id_survives_unrelated_overrides_and_can_be_replaced() {
+        let mut providers: ProviderConnectionOverrides =
+            serde_json::from_str(r#"{"bedrock":{"projectId":"proj_first"}}"#).unwrap();
+        providers.merge(serde_json::from_str(r#"{"bedrock":{"auth":"none"}}"#).unwrap());
+        assert_eq!(providers.config_for("bedrock").project_id.as_deref(), Some("proj_first"));
+        providers.merge(serde_json::from_str(r#"{"bedrock":{"projectId":"proj_second"}}"#).unwrap());
+        assert_eq!(providers.config_for("bedrock").project_id.as_deref(), Some("proj_second"));
+    }
 
-        let config = overrides.config_for("bedrock");
-
-        assert_eq!(
-            config.inference_profile_arn.as_deref(),
-            Some("arn:aws:bedrock:us-west-2:000000000000:application-inference-profile/000000000000")
-        );
+    #[test]
+    fn deserializes_and_merges_inference_profile_arn() {
+        let mut profiles: ProviderConnectionOverrides =
+            serde_json::from_str(r#"{"bedrock":{"inferenceProfileArn":"arn:first"}}"#).unwrap();
+        profiles.merge(serde_json::from_str(r#"{"bedrock":{"inferenceProfileArn":"arn:second"}}"#).unwrap());
+        assert_eq!(profiles.config_for("bedrock").inference_profile_arn.as_deref(), Some("arn:second"));
     }
 
     #[test]
@@ -277,30 +291,5 @@ mod tests {
         assert_eq!(overrides.config_for("ollama").idle_timeout, Duration::from_mins(15));
         assert_eq!(overrides.config_for("anthropic").idle_timeout, Duration::from_mins(5));
         assert!(serde_json::from_str::<ProviderConnectionOverrides>(r#"{"ollama":{"idleTimeoutSecs":0}}"#).is_err());
-    }
-
-    #[test]
-    fn merge_replaces_inference_profile_arn() {
-        let mut first = ProviderConnectionOverride::inference_profile_arn("arn:first");
-
-        first.merge(ProviderConnectionOverride::inference_profile_arn("arn:second"));
-
-        assert_eq!(first.inference_profile_arn.as_deref(), Some("arn:second"));
-    }
-
-    #[test]
-    fn provider_overrides_merge_inference_profile_arn() {
-        let mut first = ProviderConnectionOverrides::new(BTreeMap::from([(
-            "bedrock".to_string(),
-            ProviderConnectionOverride::inference_profile_arn("arn:first"),
-        )]));
-        let second = ProviderConnectionOverrides::new(BTreeMap::from([(
-            "bedrock".to_string(),
-            ProviderConnectionOverride::inference_profile_arn("arn:second"),
-        )]));
-
-        first.merge(second);
-
-        assert_eq!(first.config_for("bedrock").inference_profile_arn.as_deref(), Some("arn:second"));
     }
 }

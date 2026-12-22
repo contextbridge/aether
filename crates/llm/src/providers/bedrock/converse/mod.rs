@@ -58,6 +58,7 @@ async fn send(
     let response = client
         .converse_stream()
         .model_id(target.request_id())
+        .set_project_identifier(target.project_id()?)
         .set_messages(Some(messages))
         .set_system((!system_blocks.is_empty()).then_some(system_blocks))
         .inference_config(inference_config)
