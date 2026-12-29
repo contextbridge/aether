@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::read_to_string;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use utils::variables::{VarError, Vars};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -295,17 +296,26 @@ impl AetherSettings {
         match source {
             AetherSettingsSource::File(source) => load_file_source(project_root, source, false),
             AetherSettingsSource::OptionalFile(source) => load_file_source(project_root, source, true),
-            AetherSettingsSource::Json(json) => Self::try_from(json.as_str()),
+            AetherSettingsSource::Json(json) => json.parse(),
             AetherSettingsSource::Value(settings) => Ok(*settings),
         }
     }
 }
 
+impl FromStr for AetherSettings {
+    type Err = SettingsError;
+
+    fn from_str(content: &str) -> Result<Self, Self::Err> {
+        serde_json::from_str(content).map_err(|e| SettingsError::ParseError(e.to_string()))
+    }
+}
+
+#[allow(clippy::try_from_instead_of_from_str, reason = "Keep the public TryFrom<&str> conversion for compatibility.")]
 impl TryFrom<&str> for AetherSettings {
     type Error = SettingsError;
 
     fn try_from(content: &str) -> Result<Self, Self::Error> {
-        serde_json::from_str(content).map_err(|e| SettingsError::ParseError(e.to_string()))
+        content.parse()
     }
 }
 
@@ -364,7 +374,7 @@ fn resolve_against(base: &Path, path: PathBuf) -> PathBuf {
 fn load_file(path: &Path, missing_is_empty: bool) -> Result<AetherSettings, SettingsError> {
     match read_to_string(path) {
         Ok(content) if content.trim().is_empty() => Ok(AetherSettings::default()),
-        Ok(content) => AetherSettings::try_from(content.as_str()),
+        Ok(content) => content.parse(),
         Err(error) if missing_is_empty && error.kind() == std::io::ErrorKind::NotFound => Ok(AetherSettings::default()),
         Err(error) => Err(SettingsError::IoError(format!("Failed to read {}: {}", path.display(), error))),
     }
@@ -447,6 +457,12 @@ mod tests {
         assert!(AetherSettings::default().telemetry.is_none());
 
         let settings = AetherSettings::try_from(r#"{ "telemetry": {}, "agents": [] }"#).unwrap();
+        assert!(settings.telemetry.unwrap().effective_enabled());
+    }
+
+    #[test]
+    fn parses_settings_with_from_str() {
+        let settings: AetherSettings = r#"{ "telemetry": {}, "agents": [] }"#.parse().unwrap();
         assert!(settings.telemetry.unwrap().effective_enabled());
     }
 

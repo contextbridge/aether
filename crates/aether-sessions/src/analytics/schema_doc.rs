@@ -6,27 +6,6 @@ pub struct SchemaDoc {
     pub examples: Vec<Example>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::super::db::Db;
-    use super::super::query::{QueryOptions, run_query};
-    use super::*;
-    use tempfile::TempDir;
-
-    #[tokio::test]
-    async fn documented_queries_execute_against_current_schema() {
-        let temp = TempDir::new().unwrap();
-        let db_path = temp.path().join("index.sqlite");
-        drop(Db::open_writable(&db_path).await.unwrap());
-
-        for example in examples() {
-            run_query(&QueryOptions::new(&db_path, example.sql))
-                .await
-                .unwrap_or_else(|error| panic!("example '{}' failed: {error}", example.name));
-        }
-    }
-}
-
 #[derive(Serialize)]
 pub struct Example {
     pub name: &'static str,
@@ -88,4 +67,25 @@ fn examples() -> Vec<Example> {
             sql: "select source_path, line_number, error, line_excerpt from parse_errors order by id desc limit 50",
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::db::Db;
+    use super::super::query::{QueryOptions, run_query};
+    use super::*;
+    use tempfile::TempDir;
+
+    #[tokio::test]
+    async fn documented_queries_execute_against_current_schema() {
+        let temp = TempDir::new().unwrap();
+        let db_path = temp.path().join("index.sqlite");
+        drop(Db::open_writable(&db_path).await.unwrap());
+
+        for example in examples() {
+            run_query(&QueryOptions::new(&db_path, example.sql))
+                .await
+                .unwrap_or_else(|error| panic!("example '{}' failed: {error}", example.name));
+        }
+    }
 }

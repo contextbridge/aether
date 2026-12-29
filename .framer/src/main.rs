@@ -7,7 +7,7 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     let mut project = Project::new();
     project.add(workspace());
-    project.add(Toolchain::pinned("1.100").components(["rustfmt", "clippy", "rust-analyzer"]));
+    project.add(Toolchain::pinned("1.101").components(["rustfmt", "clippy", "rust-analyzer"]));
     project.add(
         TomlFile::new("rustfmt.toml")
             .set("edition", "2024")
