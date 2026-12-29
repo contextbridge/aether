@@ -77,7 +77,7 @@ fn checkout() -> Step {
 }
 
 fn mise() -> Step {
-    Step::uses("jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d")
+    Step::uses("jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01")
 }
 
 fn run(name: &str, command: &str) -> Step {
