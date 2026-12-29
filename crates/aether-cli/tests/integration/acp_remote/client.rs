@@ -98,7 +98,6 @@ async fn remote_client_fresh_startup_then_live_and_saved_resume() {
 }
 
 #[tokio::test]
-#[expect(clippy::result_large_err, reason = "tungstenite's handshake callback requires an HTTP error response")]
 async fn remote_client_handshake_transmits_headers_path_and_query() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/acp?target=build", listener.local_addr().unwrap());

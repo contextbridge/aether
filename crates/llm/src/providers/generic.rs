@@ -353,7 +353,7 @@ fn api_headers(api: &Api, api_key: &str, auth_mode: ProviderAuthMode) -> Result<
             Api::ChatCompletions(_) | Api::Responses(..) => (AUTHORIZATION, format!("Bearer {api_key}")),
             Api::Messages => (HeaderName::from_static("x-api-key"), api_key.to_string()),
         };
-        let mut value = HeaderValue::from_str(&value)?;
+        let mut value = HeaderValue::from_bytes(value.as_bytes())?;
         value.set_sensitive(true);
         headers.insert(name, value);
     }
@@ -413,6 +413,13 @@ mod tests {
         AssistantReply, ContentBlock, LlmResponse, MessageId, ModelSettings, ProviderErrorKind, ReasoningEffort,
         StopReason, ToolCallRequest, ToolCallResult, ToolDefinition,
     };
+
+    #[test]
+    fn custom_api_key_headers_accept_non_ascii_bytes_and_reject_controls() {
+        let headers = api_headers(&Api::Messages, "clé", ProviderAuthMode::Default).unwrap();
+        assert_eq!(headers["x-api-key"].as_bytes(), "clé".as_bytes());
+        assert!(api_headers(&Api::Messages, "bad\nvalue", ProviderAuthMode::Default).is_err());
+    }
 
     #[tokio::test]
     async fn gemini_disables_reasoning_with_none() {

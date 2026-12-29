@@ -37,7 +37,7 @@ fn try_map_mcp_server(server: McpServer, cwd: &Path, client: &AttachedClient) ->
 }
 
 fn header_map(headers: &[HttpHeader]) -> Option<HeaderMap> {
-    headers.iter().map(|header| Some((header.name.parse().ok()?, header.value.parse().ok()?))).collect()
+    headers.iter().map(|header| Some((header.name.parse().ok()?, header.value.as_bytes().try_into().ok()?))).collect()
 }
 
 #[cfg(test)]
@@ -111,6 +111,18 @@ mod tests {
                 other => panic!("Expected Http, got {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn http_headers_accept_non_ascii_values_as_bytes() {
+        let server = acp::McpServer::Http(
+            acp::McpServerHttp::new("http-server", "https://example.com/mcp")
+                .headers(vec![acp::HttpHeader::new("X-Key", "café")]),
+        );
+        let configs = map(vec![server]);
+        let Transport::Http { headers, .. } = &configs[0].transport else { panic!("expected http") };
+
+        assert_eq!(headers["x-key"].as_bytes(), "café".as_bytes());
     }
 
     #[test]

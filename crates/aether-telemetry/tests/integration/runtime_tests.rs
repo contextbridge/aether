@@ -131,6 +131,9 @@ fn headers_are_validated_even_when_signals_are_disabled() {
     let invalid_name = TelemetryRuntime::new(&config(HashMap::from([("bad header".to_string(), "value".to_string())])));
     assert!(matches!(invalid_name, Err(TelemetryInitError::InvalidHeaderName(name)) if name == "bad header"));
 
+    let non_ascii_value = TelemetryRuntime::new(&config(HashMap::from([("x-key".to_string(), "café".to_string())])));
+    assert!(non_ascii_value.is_ok());
+
     let invalid_value =
         TelemetryRuntime::new(&config(HashMap::from([("authorization".to_string(), "bad\nvalue".to_string())])));
     assert!(matches!(invalid_value, Err(TelemetryInitError::InvalidHeaderValue(name)) if name == "authorization"));

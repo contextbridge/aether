@@ -246,6 +246,16 @@ fn http_headers_keep_authorization_schemes_and_accept_any_header_casing() {
 }
 
 #[test]
+fn http_headers_accept_non_ascii_values_as_bytes() {
+    let json =
+        r#"{"servers":{"weather":{"type":"http","url":"http://127.0.0.1:9000/mcp","headers":{"X-Key":"café"}}}}"#;
+
+    let Transport::Http { headers, .. } = transport(json, &vars(&[])) else { panic!("expected http") };
+
+    assert_eq!(headers["x-key"].as_bytes(), "café".as_bytes());
+}
+
+#[test]
 fn invalid_http_headers_fail_resolution() {
     let invalid_value =
         r#"{"servers":{"weather":{"type":"http","url":"http://127.0.0.1:9000/mcp","headers":{"X-Key":"bad\nvalue"}}}}"#;

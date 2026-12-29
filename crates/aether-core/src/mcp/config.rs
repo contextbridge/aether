@@ -253,9 +253,8 @@ impl RemoteServerConfig {
             let header_name = name
                 .parse::<HeaderName>()
                 .map_err(|source| ParseError::InvalidHeaderName { name: name.clone(), source })?;
-            let mut header_value = vars
-                .expand(&value)?
-                .parse::<HeaderValue>()
+            let expanded_value = vars.expand(&value)?;
+            let mut header_value = HeaderValue::from_bytes(expanded_value.as_bytes())
                 .map_err(|source| ParseError::InvalidHeaderValue { name, source })?;
             header_value.set_sensitive(true);
             headers.insert(header_name, header_value);

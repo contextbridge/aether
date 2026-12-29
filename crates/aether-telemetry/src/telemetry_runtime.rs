@@ -284,7 +284,7 @@ fn build_http_client(headers: &HashMap<String, String>) -> Result<reqwest::Clien
     for (key, value) in headers {
         let name = reqwest::header::HeaderName::from_bytes(key.as_bytes())
             .map_err(|_| TelemetryInitError::InvalidHeaderName(key.clone()))?;
-        let value = reqwest::header::HeaderValue::from_str(value)
+        let value = reqwest::header::HeaderValue::from_bytes(value.as_bytes())
             .map_err(|_| TelemetryInitError::InvalidHeaderValue(key.clone()))?;
         parsed.insert(name, value);
     }

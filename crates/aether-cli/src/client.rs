@@ -75,3 +75,26 @@ pub async fn run_client(args: ClientArgs) -> Result<(), ClientRunError> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn endpoint_rejects_headers_unsupported_by_the_websocket_client() {
+        let args = ClientArgs {
+            url: "ws://localhost:8765".to_string(),
+            session: None,
+            headers: vec!["X-Key: value".to_string()],
+            log_dir: None,
+        };
+        let endpoint = args.endpoint().unwrap();
+        assert_eq!(endpoint.headers, [("X-Key".to_string(), "value".to_string())]);
+
+        let invalid = ClientArgs { headers: vec!["X-Key: café".to_string()], ..args };
+        assert!(matches!(invalid.endpoint(), Err(ClientRunError::InvalidHeader { index: 1 })));
+
+        let invalid = ClientArgs { headers: vec!["X-Key: bad\nvalue".to_string()], ..invalid };
+        assert!(matches!(invalid.endpoint(), Err(ClientRunError::InvalidHeader { index: 1 })));
+    }
+}
