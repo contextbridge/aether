@@ -98,8 +98,9 @@ export class GitRepo {
 }
 
 function pathspecs(exclude: string[]): string[] {
+  // Select the repository before applying excludes, including in cached diffs.
   return exclude.length > 0
-    ? ["--", ...exclude.map((pathspec) => `:(exclude)${pathspec}`)]
+    ? ["--", ".", ...exclude.map((pathspec) => `:(exclude)${pathspec}`)]
     : [];
 }
 
