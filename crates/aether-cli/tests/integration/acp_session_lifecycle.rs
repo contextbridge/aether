@@ -3,8 +3,7 @@ use agent_client_protocol::Error;
 use agent_client_protocol::schema::MaybeUndefined;
 use agent_client_protocol::v2::schema::{
     AbsolutePath, CloseSessionRequest, CloseSessionResponse, ContentBlock, ListSessionsRequest, ListSessionsResponse,
-    NewSessionRequest, ReplayFrom, ReplayFromStart, ResumeSessionRequest, SessionId, SessionUpdate, StateUpdate,
-    StopReason, ToolCallStatus, ToolKind,
+    NewSessionRequest, ResumeSessionRequest, SessionUpdate, StateUpdate, StopReason, ToolCallStatus, ToolKind,
 };
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -23,7 +22,9 @@ async fn list_sessions_paginates_sorted_results() {
     AcpTestHarness::run(|harness| async move {
         for index in 0..51 {
             harness
-                .append_stored_session(&format!("session-{index:02}"), &format!("2026-05-{:02}T00:00:00Z", index + 1));
+                .transcript(&format!("session-{index:02}"))
+                .created_at(&format!("2026-05-{:02}T00:00:00Z", index + 1))
+                .save();
         }
 
         let first = list(&harness, ListSessionsRequest::new()).await;
@@ -46,7 +47,7 @@ async fn malformed_and_stale_list_cursors_are_rejected() {
             harness.client_cx.send_request(ListSessionsRequest::new().cursor("not-base64")).block_task().await;
         assert!(malformed.is_err());
 
-        harness.append_stored_session("present", "2026-05-01T00:00:00Z");
+        harness.transcript("present").save();
         let stale = URL_SAFE_NO_PAD.encode(
             serde_json::json!({
                 "created_at": "2026-05-01T00:00:00Z",
@@ -63,7 +64,7 @@ async fn malformed_and_stale_list_cursors_are_rejected() {
 #[tokio::test(flavor = "current_thread")]
 async fn terminal_list_cursor_returns_an_empty_page() {
     AcpTestHarness::run(|harness| async move {
-        harness.append_stored_session("last", "2026-05-01T00:00:00Z");
+        harness.transcript("last").save();
         let cursor = URL_SAFE_NO_PAD.encode(
             serde_json::json!({
                 "created_at": "2026-05-01T00:00:00Z",
@@ -81,18 +82,16 @@ async fn terminal_list_cursor_returns_an_empty_page() {
 #[tokio::test(flavor = "current_thread")]
 async fn close_removes_idle_session_but_preserves_persisted_log() {
     AcpTestHarness::run(|harness| async move {
-        let fake = harness.insert_agent_switching_session().await;
-        harness.append_stored_session("agent-switching-session", "2026-05-01T00:00:00Z");
-        harness.append_stored_prompt("agent-switching-session", "persisted prompt");
+        let id = harness.transcript("idle").prompt("persisted prompt").save();
+        harness.resume(&id).await;
+        let events = harness.stored_events(&id);
+        close(&harness, CloseSessionRequest::new(id.clone())).await.expect("close succeeds");
 
-        close(&harness, CloseSessionRequest::new(fake.session_id().clone())).await.expect("close succeeds");
-
-        let stored =
-            harness.client_cx.send_request(ListSessionsRequest::new()).block_task().await.expect("list succeeds");
+        let stored = list(&harness, ListSessionsRequest::new()).await;
         assert_eq!(stored.sessions.len(), 1);
-        assert_eq!(stored.sessions[0].session_id.0.as_ref(), "agent-switching-session");
-
-        let prompt = harness.prompt(fake.session_id(), "after close").await;
+        assert_eq!(stored.sessions[0].session_id, id);
+        assert_eq!(harness.stored_events(&id), events);
+        let prompt = harness.prompt(&id, "after close").await;
         assert!(prompt.is_err(), "a closed session must no longer accept prompts");
     })
     .await;
@@ -133,7 +132,6 @@ async fn mcp_tool_kind_is_reported_live_and_replayed_without_the_server() {
         let tool = FakeTool::new("probe").meta(tool_kind_meta(ToolKind::Search)).responds(FakeToolResponse::text("ok"));
         let server = ServerSpec::in_process("custom", FakeMcpServer::new().with_tool(tool));
         let id = harness.session("tool-kinds", provider).mcp_server(server).insert().await;
-        harness.append_stored_session(id.0.as_ref(), "2026-05-01T00:00:00Z");
 
         harness.prompt(&id, "try the tool").await.expect("prompt accepted");
         let live = harness
@@ -155,21 +153,13 @@ async fn resume_replays_persisted_transcript_over_the_server_connection() {
     AcpTestHarness::run(|mut harness| async move {
         let session_id = "replay-session";
         let arguments = json!({ "command": "python3 - <<'PY'\nprint('hi')\nPY" });
-        harness.append_stored_session(session_id, "2026-05-01T00:00:00Z");
-        harness.append_stored_prompt(session_id, "prior user");
-        harness.append_stored_tool_call(session_id, "bash", "coding__bash", &arguments.to_string());
-        harness.append_stored_tool_result(session_id, "bash", "coding__bash", "hi");
-        harness.append_stored_agent_turn(session_id, "prior assistant");
-
-        harness
-            .client_cx
-            .send_request(
-                ResumeSessionRequest::new(session_id, AbsolutePath::new("/tmp"))
-                    .replay_from(ReplayFrom::Start(ReplayFromStart::new())),
-            )
-            .block_task()
-            .await
-            .expect("resume succeeds");
+        let id = harness
+            .transcript(session_id)
+            .prompt("prior user")
+            .tool("bash", "coding__bash", &arguments.to_string(), "hi")
+            .reply("prior assistant")
+            .save();
+        harness.resume_with_replay(&id).await;
 
         let SessionUpdate::UserMessage(user) = next_history(&mut harness).await else { panic!("user history first") };
         assert!(matches!(&user.content.value().unwrap()[0], ContentBlock::Text(text) if text.text == "prior user"));
@@ -195,15 +185,10 @@ async fn resume_replays_persisted_transcript_over_the_server_connection() {
 #[tokio::test(flavor = "current_thread")]
 async fn resume_restores_transcript_without_replay_and_replaces_active_session() {
     AcpTestHarness::run(|mut harness| async move {
-        let active = harness.insert_agent_switching_session().await;
-        let session_id = SessionId::new("different-saved-session");
-        harness.append_stored_session(session_id.0.as_ref(), "2026-05-01T00:00:00Z");
-        harness.append_stored_prompt(session_id.0.as_ref(), "prior user");
-        harness.append_stored_agent_turn(session_id.0.as_ref(), "prior assistant");
+        let active = harness.switching().start().await;
+        let session_id = harness.transcript("different-saved-session").prompt("prior user").reply("prior assistant").save();
         harness.expect_available_commands(&["plan"], &[]).await;
-
-        let resume = harness.client_cx.send_request(ResumeSessionRequest::new(session_id.clone(), AbsolutePath::new("/tmp"))).block_task();
-        resume.await.expect("resume succeeds");
+        harness.resume(&session_id).await;
 
         let prompt = harness.prompt(&session_id, "next prompt").await.expect("prompt on resumed session succeeds");
         loop {
@@ -229,7 +214,7 @@ async fn resume_restores_transcript_without_replay_and_replaces_active_session()
 async fn commands_are_advertised_while_another_mcp_server_is_still_connecting() {
     AcpTestHarness::run(|mut harness| async move {
         harness.add_stalled_mcp_server();
-        let session = harness.insert_agent_switching_session().await;
+        let session = harness.switching().start().await;
 
         let advertises_plan = |update: &SessionUpdate| {
             matches!(update, SessionUpdate::AvailableCommandsUpdate(commands)
@@ -259,7 +244,7 @@ async fn resume_and_close_reject_unknown_sessions() {
 #[tokio::test(flavor = "current_thread")]
 async fn disconnect_during_startup_leaves_no_detached_runtime() {
     AcpTestHarness::run(|mut harness| async move {
-        harness.append_stored_session("active", "2026-05-01T00:00:00Z");
+        harness.transcript("active").save();
         let mut pending = harness.pause_next_runtime();
         let resume =
             harness.client_cx.send_request(ResumeSessionRequest::new("active", AbsolutePath::new("/tmp"))).block_task();
@@ -309,7 +294,7 @@ async fn new_session_startup_failure_reports_its_cause() {
 #[tokio::test(flavor = "current_thread")]
 async fn concurrent_resumes_of_one_session_share_one_actor() {
     AcpTestHarness::run(|harness| async move {
-        harness.append_stored_session("stored", "2026-05-01T00:00:00Z");
+        harness.transcript("stored").save();
         let resume = || {
             harness.client_cx.send_request(ResumeSessionRequest::new("stored", AbsolutePath::new("/tmp"))).block_task()
         };
@@ -322,9 +307,9 @@ async fn concurrent_resumes_of_one_session_share_one_actor() {
     .await;
 }
 
-async fn start_twice_concurrently<T: Debug, F: Future<Output = Result<T, Error>>>(
+async fn start_twice_concurrently<T: Debug, U: Future<Output = Result<T, Error>>>(
     harness: &AcpTestHarness,
-    start: impl Fn() -> F,
+    start: impl Fn() -> U,
 ) -> [Result<T, Error>; 2] {
     let mut startup = harness.pause_next_runtime();
     let first = start();
