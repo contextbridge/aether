@@ -30,38 +30,3 @@ pub(crate) fn map_user_content_block(block: &LlmContentBlock) -> acp::ContentBlo
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn prompt_conversion_preserves_media_and_shares_resource_display() {
-        let media = vec![
-            acp::ContentBlock::Image(acp::ImageContent::new("image-data", "image/png")),
-            acp::ContentBlock::Audio(acp::AudioContent::new("audio-data", "audio/wav")),
-        ];
-        let converted = map_acp_to_content_blocks(media.clone());
-        assert_eq!(converted.iter().map(map_user_content_block).collect::<Vec<_>>(), media);
-        assert_eq!(map_content_blocks_to_text(&media), "[Image content]\n[Audio content]");
-        let resources = vec![
-            acp::ContentBlock::ResourceLink(acp::ResourceLink::new("readme", "file://readme")),
-            acp::ContentBlock::Resource(acp::EmbeddedResource::new(
-                acp::EmbeddedResourceResource::TextResourceContents(acp::TextResourceContents::new(
-                    "contents",
-                    "file://source",
-                )),
-            )),
-        ];
-        let converted = map_acp_to_content_blocks(resources.clone());
-        let text = converted
-            .iter()
-            .map(|block| match block {
-                LlmContentBlock::Text { text } => text.as_str(),
-                _ => panic!("resources must become text"),
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert_eq!(text, map_content_blocks_to_text(&resources));
-    }
-}

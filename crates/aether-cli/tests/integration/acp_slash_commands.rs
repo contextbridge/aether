@@ -11,7 +11,7 @@ async fn slash_command_arguments_fill_the_prompt_template() {
             "docs",
             FakeMcpServer::new().with_prompt("greet", "{ARGUMENTS}|{1}|{3}"),
         ));
-        let session = harness.insert_agent_switching_session().await;
+        let session = harness.switching().start().await;
 
         send(&mut harness, &session, "/greet do a  thing").await;
 
@@ -23,7 +23,7 @@ async fn slash_command_arguments_fill_the_prompt_template() {
 #[tokio::test(flavor = "current_thread")]
 async fn unknown_slash_commands_reach_the_agent_unchanged() {
     AcpTestHarness::run(|mut harness| async move {
-        let session = harness.insert_agent_switching_session().await;
+        let session = harness.switching().start().await;
 
         send(&mut harness, &session, "/missing").await;
 
@@ -43,7 +43,7 @@ async fn commands_keep_the_names_their_servers_gave_them() {
             "deep__docs",
             FakeMcpServer::new().with_prompt("outline", "outline for {1}"),
         ));
-        let session = harness.insert_agent_switching_session().await;
+        let session = harness.switching().start().await;
 
         harness.expect_available_commands(&["release__notes", "outline"], &["notes", "deep__docs__outline"]).await;
         send(&mut harness, &session, "/release__notes v2").await;
@@ -59,7 +59,7 @@ async fn the_first_server_offering_a_prompt_name_owns_the_command() {
     AcpTestHarness::run(|mut harness| async move {
         harness
             .add_mcp_server(ServerSpec::in_process("second", FakeMcpServer::new().with_prompt("plan", "second plan")));
-        let session = harness.insert_agent_switching_session().await;
+        let session = harness.switching().start().await;
 
         let commands = harness.next_available_commands().await;
         send(&mut harness, &session, "/plan").await;
@@ -79,7 +79,7 @@ async fn commands_carry_the_prompt_description_and_argument_hint() {
             "code",
             FakeMcpServer::new().with_prompt_definition(search, "search"),
         ));
-        harness.insert_agent_switching_session().await;
+        harness.switching().start().await;
 
         let commands = harness.next_available_commands().await;
 

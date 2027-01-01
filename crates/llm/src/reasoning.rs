@@ -1,4 +1,4 @@
-pub use foxfire_acp::ReasoningEffort;
+pub use foxfire_acp::{ReasoningEffort, reasoning::UnknownReasoningEffort};
 
 /// Source metadata for the model's explicit disabling capability.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

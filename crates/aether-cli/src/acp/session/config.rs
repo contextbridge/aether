@@ -7,31 +7,15 @@ use llm::{ProviderConnectionOverrides, ReasoningEffort};
 use tracing::error;
 
 use super::config_setting::ConfigSetting;
-use super::model::{Modes, get_all_models, parse_available_spec};
+use super::model::{Modes, ValidatedMode, get_all_models, parse_available_spec};
 
-#[derive(Debug)]
-pub(crate) enum Switch {
-    None,
-    Agent(String),
-    Model(String),
-}
-
-/// A selection change captured by a config request that must be applied at the
-/// next prompt boundary rather than mid-turn. Mode and model switches are
-/// mutually exclusive by construction.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Pending {
-    Mode(String),
-    Model(String),
-}
-
-/// Tracks a session's mode/model selection and any pending switch that should be
-/// applied at the next prompt boundary.
+/// Agents switch when idle; explicit model overrides wait for the next prompt.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SessionConfigState {
     pub(crate) active_model: String,
     pub(crate) selected_mode: Option<String>,
-    pub(crate) pending: Option<Pending>,
+    pub(super) pending_mode: Option<ValidatedMode>,
+    pub(super) pending_model: Option<String>,
     pub(crate) reasoning_effort: Option<ReasoningEffort>,
 }
 
@@ -56,7 +40,7 @@ impl SessionConfigState {
         modes.config_options(
             available,
             self.selected_mode.as_deref(),
-            &self.effective_model(modes),
+            self.effective_model(),
             self.reasoning_effort,
             &choices,
             credential_store,
@@ -68,38 +52,15 @@ impl SessionConfigState {
         selected_mode: Option<String>,
         reasoning_effort: Option<ReasoningEffort>,
     ) -> Self {
-        Self { active_model, selected_mode, pending: None, reasoning_effort }
+        Self { active_model, selected_mode, reasoning_effort, ..Self::default() }
     }
 
-    pub(crate) fn effective_model(&self, modes: &Modes) -> String {
-        match &self.pending {
-            Some(Pending::Model(target)) => target.clone(),
-            Some(Pending::Mode(agent)) => {
-                modes.resolve(agent).map_or_else(|| self.active_model.clone(), |(model, _)| model)
-            }
-            None => self.active_model.clone(),
-        }
+    pub(crate) fn effective_model(&self) -> &str {
+        self.pending_model.as_deref().unwrap_or_else(|| self.mode_model())
     }
 
-    pub(crate) fn begin_prompt(&mut self, modes: &Modes) -> Switch {
-        match self.pending.take() {
-            Some(Pending::Mode(agent)) => {
-                if let Some((mode_model, _)) = modes.resolve(&agent) {
-                    self.active_model = mode_model;
-                }
-                self.selected_mode = Some(agent.clone());
-                Switch::Agent(agent)
-            }
-            Some(Pending::Model(target)) if target != self.active_model => {
-                self.active_model.clone_from(&target);
-                Switch::Model(target)
-            }
-            _ => Switch::None,
-        }
-    }
-
-    pub(crate) fn take_agent_switch(&mut self, modes: &Modes) -> Switch {
-        if matches!(self.pending, Some(Pending::Mode(_))) { self.begin_prompt(modes) } else { Switch::None }
+    fn mode_model(&self) -> &str {
+        self.pending_mode.as_ref().map_or(&self.active_model, |mode| &mode.model)
     }
 
     pub(crate) fn select_model(
@@ -114,7 +75,7 @@ impl SessionConfigState {
             .ok_or_else(|| Error::invalid_params().data(format!("Unavailable model `{model}`")))?;
         let effort = spec.clamp_reasoning_effort(effort);
         spec.validate_reasoning_effort(effort).map_err(|error| Error::invalid_params().data(error.to_string()))?;
-        self.pending = (self.active_model != model).then(|| Pending::Model(model.to_owned()));
+        self.pending_model = (self.mode_model() != model).then(|| model.to_owned());
         self.reasoning_effort = effort;
         Ok(())
     }
@@ -128,20 +89,22 @@ impl SessionConfigState {
     ) -> Result<(), Error> {
         match setting {
             ConfigSetting::Mode(value) => {
-                let Some((_mode_model, mode_reasoning_effort)) = modes.resolve(value) else {
+                let Some(mode) = modes.resolve(value) else {
                     error!("Unknown or invalid mode: {}", value);
                     return Err(Error::invalid_params());
                 };
 
-                self.pending =
-                    (self.selected_mode.as_deref() != Some(value.as_str())).then(|| Pending::Mode(value.clone()));
-                self.reasoning_effort = mode_reasoning_effort;
+                if self.selected_mode.as_deref() == Some(value) {
+                    return Ok(());
+                }
+                self.pending_mode = Some(mode.clone());
+                self.pending_model = None;
+                self.reasoning_effort = mode.reasoning_effort;
                 self.selected_mode = Some(value.clone());
             }
             ConfigSetting::Model(value) => self.select_model(providers, available, value, self.reasoning_effort)?,
             ConfigSetting::ReasoningEffort(effort) => {
-                let model_id = self.effective_model(modes);
-                if let Err(error) = validate_reasoning_effort(&model_id, *effort) {
+                if let Err(error) = validate_reasoning_effort(self.effective_model(), *effort) {
                     error!("Invalid reasoning effort in set_session_config_option: {error}");
                     return Err(Error::invalid_params());
                 }

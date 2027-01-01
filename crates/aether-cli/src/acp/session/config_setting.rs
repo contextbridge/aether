@@ -1,6 +1,10 @@
-use foxfire_acp::config_option_id::{ConfigOptionId, UnknownConfigOptionId};
+use agent_client_protocol::Error;
+use agent_client_protocol::v2::schema::{SessionConfigOptionValue, SetSessionConfigOptionRequest};
 use llm::ReasoningEffort;
-use thiserror::Error;
+
+pub(super) const MODE_ID: &str = "mode";
+pub(super) const MODEL_ID: &str = "model";
+pub(super) const REASONING_EFFORT_ID: &str = "reasoning_effort";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ConfigSetting {
@@ -9,56 +13,22 @@ pub(crate) enum ConfigSetting {
     ReasoningEffort(Option<ReasoningEffort>),
 }
 
-impl ConfigSetting {
-    pub(crate) fn parse(config_id: &str, value: &str) -> Result<Self, ConfigSettingError> {
-        match config_id.parse()? {
-            ConfigOptionId::Mode => Ok(Self::Mode(value.to_string())),
-            ConfigOptionId::Model => Ok(Self::Model(value.to_string())),
-            ConfigOptionId::ReasoningEffort => {
-                let effort = ReasoningEffort::parse(value).map_err(|_| ConfigSettingError::InvalidValue {
-                    config_id: config_id.to_string(),
-                    value: value.to_string(),
-                })?;
-                Ok(Self::ReasoningEffort(effort))
+impl TryFrom<&SetSessionConfigOptionRequest> for ConfigSetting {
+    type Error = Error;
+
+    fn try_from(request: &SetSessionConfigOptionRequest) -> Result<Self, Error> {
+        let value = match &request.value {
+            SessionConfigOptionValue::Id { value } => value.0.to_string(),
+            SessionConfigOptionValue::Boolean { value } => value.to_string(),
+            _ => return Err(Error::invalid_params()),
+        };
+        match request.config_id.0.as_ref() {
+            MODE_ID => Ok(Self::Mode(value)),
+            MODEL_ID => Ok(Self::Model(value)),
+            REASONING_EFFORT_ID => {
+                ReasoningEffort::parse(&value).map(Self::ReasoningEffort).map_err(|_| Error::invalid_params())
             }
+            _ => Err(Error::invalid_params()),
         }
-    }
-}
-
-#[derive(Debug, Error)]
-pub(crate) enum ConfigSettingError {
-    #[error(transparent)]
-    UnknownConfigId(#[from] UnknownConfigOptionId),
-    #[error("Invalid value '{value}' for config option '{config_id}'")]
-    InvalidValue { config_id: String, value: String },
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_each_config_option() {
-        let cases = [
-            ("mode", "Planner", ConfigSetting::Mode("Planner".into())),
-            ("model", "anthropic:claude-sonnet-4-6", ConfigSetting::Model("anthropic:claude-sonnet-4-6".into())),
-            ("reasoning_effort", "high", ConfigSetting::ReasoningEffort(Some(ReasoningEffort::High))),
-            ("reasoning_effort", "max", ConfigSetting::ReasoningEffort(Some(ReasoningEffort::Max))),
-            ("reasoning_effort", "", ConfigSetting::ReasoningEffort(None)),
-        ];
-        for (config_id, value, expected) in cases {
-            assert_eq!(ConfigSetting::parse(config_id, value).unwrap(), expected, "{config_id}={value}");
-        }
-    }
-
-    #[test]
-    fn rejects_unknown_ids_and_invalid_values() {
-        let err = ConfigSetting::parse("unknown", "value").unwrap_err();
-        assert!(matches!(err, ConfigSettingError::UnknownConfigId(UnknownConfigOptionId(ref id)) if id == "unknown"));
-        assert!(err.to_string().contains("unknown"));
-
-        let err = ConfigSetting::parse("reasoning_effort", "ultra").unwrap_err();
-        assert!(matches!(err, ConfigSettingError::InvalidValue { .. }));
-        assert_eq!(err.to_string(), "Invalid value 'ultra' for config option 'reasoning_effort'");
     }
 }

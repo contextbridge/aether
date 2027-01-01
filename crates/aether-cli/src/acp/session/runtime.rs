@@ -1,15 +1,10 @@
 use super::error::SessionError;
 use crate::runtime::{Runtime, RuntimeBuilder};
-use aether_core::agent_spec::AgentSpec;
-use aether_core::core::AgentDeps;
 use aether_core::events::{AgentCommand, AgentEvent, Command};
 use aether_core::mcp::McpCatalog;
 use futures::Stream;
-use llm::{ChatMessage, SessionUsageEvent};
-use mcp_utils::client::{Elicitation, ElicitationSink};
+use llm::ChatMessage;
 use mcp_utils::gateway::ServerSpec;
-use mcp_utils::model::ElicitationCapability;
-use std::path::PathBuf;
 use std::pin::Pin;
 use tokio::sync::mpsc;
 
@@ -47,51 +42,28 @@ impl AgentRuntime {
     }
 }
 
-/// Spawns the [`AgentRuntime`] backing a session's agent. Production uses
-/// [`ProductionRuntimeFactory`]; tests substitute their own implementation so a
-/// session can run end-to-end against fake LLMs and in-memory MCP servers.
 #[async_trait::async_trait]
 pub(crate) trait RuntimeFactory: Send + Sync {
     async fn spawn(
         &self,
-        spec: &AgentSpec,
-        initial_messages: Vec<ChatMessage>,
-        usage_seed: Option<SessionUsageEvent>,
-        client_servers: Vec<ServerSpec>,
-        elicitations: mpsc::Sender<Elicitation>,
+        name: &str,
+        builder: RuntimeBuilder,
+        messages: Vec<ChatMessage>,
+        servers: Vec<ServerSpec>,
     ) -> Result<AgentRuntime, SessionError>;
 }
 
-pub(crate) struct ProductionRuntimeFactory {
-    cwd: PathBuf,
-    agent_deps: AgentDeps,
-    elicitation: ElicitationCapability,
-}
-
-impl ProductionRuntimeFactory {
-    pub(crate) fn new(cwd: PathBuf, agent_deps: AgentDeps, elicitation: ElicitationCapability) -> Self {
-        Self { cwd, agent_deps, elicitation }
-    }
-}
+pub(crate) struct ProductionRuntimeFactory;
 
 #[async_trait::async_trait]
 impl RuntimeFactory for ProductionRuntimeFactory {
     async fn spawn(
         &self,
-        spec: &AgentSpec,
-        initial_messages: Vec<ChatMessage>,
-        usage_seed: Option<SessionUsageEvent>,
-        client_servers: Vec<ServerSpec>,
-        elicitations: mpsc::Sender<Elicitation>,
+        _: &str,
+        builder: RuntimeBuilder,
+        messages: Vec<ChatMessage>,
+        servers: Vec<ServerSpec>,
     ) -> Result<AgentRuntime, SessionError> {
-        let sink = ElicitationSink::new(elicitations, self.elicitation.clone());
-        let runtime = RuntimeBuilder::from_spec(self.cwd.clone(), spec.clone())
-            .extra_servers(client_servers)
-            .elicitation(sink)
-            .agent_deps(self.agent_deps.clone())
-            .resume_usage(usage_seed)
-            .build(initial_messages)
-            .await?;
-        Ok(AgentRuntime::new(runtime))
+        builder.extra_servers(servers).build(messages).await.map(AgentRuntime::new).map_err(Into::into)
     }
 }

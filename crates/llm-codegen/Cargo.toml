@@ -31,7 +31,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 syn = { version = "3.0.3", features = ["full"] }
 thiserror = { workspace = true }
-foxfire-acp = { workspace = true, default-features = false }
+foxfire-acp.workspace = true
 
 [dev-dependencies]
 tempfile = { workspace = true }

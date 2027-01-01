@@ -1,4 +1,3 @@
-use super::agent::acp_agent_builder;
 use super::protocol::notify;
 use aether_auth::OAuthCredentialStorage;
 use aether_telemetry::TelemetryRuntime;
@@ -8,36 +7,31 @@ use agent_client_protocol::v2::schema::{
     Implementation, InitializeRequest, InitializeResponse, ListSessionsRequest, ListSessionsResponse, LoginAuthRequest,
     LoginAuthResponse, LogoutAuthRequest, LogoutAuthResponse, McpCapabilities, NewSessionRequest, NewSessionResponse,
     PromptAudioCapabilities, PromptCapabilities, PromptEmbeddedContextCapabilities, PromptImageCapabilities,
-    PromptRequest, PromptResponse, ResumeSessionRequest, ResumeSessionResponse, SessionId,
-    SetSessionConfigOptionRequest, SetSessionConfigOptionResponse, SetSessionTitleRequest, SetSessionTitleResponse,
+    PromptRequest, PromptResponse, ResumeSessionRequest, ResumeSessionResponse, SetSessionConfigOptionRequest,
+    SetSessionConfigOptionResponse, SetSessionTitleRequest, SetSessionTitleResponse,
 };
-use agent_client_protocol::{Agent, Client, ConnectTo, ConnectionTo, Error, Responder};
+use agent_client_protocol::{Client, ConnectionTo, Error, Responder};
 use foxfire_acp::aether::{
-    AetherCapabilities, AetherMeta, GitDiffClosePayload, GitDiffCommandPayload, McpRequest, PromptSearchParams,
-    PromptSearchResponse, RemoteServerInfo, SessionDisplayMeta, SessionPreviewParams, SessionPreviewResponse,
-    WorkspaceListParams, WorkspaceListResponse, WorkspaceMoveParams, WorkspaceMoveResponse, WorkspaceStatusPayload,
-    WorkspaceStatusResponse,
+    AetherCapabilities, AetherMeta, McpRequest, PromptSearchParams, PromptSearchResponse, SessionDisplayMeta,
+    SessionPreviewParams, SessionPreviewResponse, WorkspaceListParams, WorkspaceListResponse, WorkspaceMoveParams,
+    WorkspaceMoveResponse,
 };
 use llm::ContentBlock;
 use llm::catalog::{LlmModel, ModelSpec};
 use mcp_utils::model::{ElicitationCapability, FormElicitationCapability, UrlElicitationCapability};
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
-use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 
 use super::protocol::content::map_acp_to_content_blocks;
-use super::session::actor::{ClientConnection, SessionCommand};
-use super::session::actor::{SessionActor, SessionActorInit};
+use super::session::actor::SessionCommand;
 use super::session::config_setting::ConfigSetting;
 use super::session::factory::{SessionFactory, SessionFactoryConfig};
-use super::session::registry::ActiveSession;
-use super::session::{SessionRegistry, paginate_summaries};
-use crate::workspace::{WorkspaceError, WorkspaceManager, current_ref};
+use super::session::{ActiveSession, paginate_summaries};
+use crate::workspace::{WorkspaceError, WorkspaceManager};
 use aether_sessions::{SessionStore, SessionStoreError};
 
 #[async_trait::async_trait]
@@ -45,19 +39,13 @@ pub(crate) trait ProviderLogin: Send + Sync {
     async fn login(&self, store: &dyn OAuthCredentialStorage) -> Result<(), llm::LlmError>;
 }
 
-/// Host control plane owning one active session actor independently of its client.
 pub(crate) struct AcpState {
     auth_providers: Vec<&'static LlmModel>,
-    client_slot: ClientSlot,
     login: Arc<dyn ProviderLogin>,
-    registry: SessionRegistry,
-    stop: CancellationToken,
-    session_store: Arc<SessionStore>,
+    active: Mutex<ActiveSession>,
     workspace_manager: Arc<WorkspaceManager>,
-    oauth_credential_store: Arc<dyn OAuthCredentialStorage>,
     factory: SessionFactory,
     telemetry: Option<Arc<TelemetryRuntime>>,
-    cwd: PathBuf,
 }
 
 pub(crate) struct AcpStateConfig {
@@ -66,90 +54,13 @@ pub(crate) struct AcpStateConfig {
     pub(crate) workspace_manager: Arc<WorkspaceManager>,
     pub(crate) oauth_credential_store: Arc<dyn OAuthCredentialStorage>,
     pub(crate) telemetry: Option<Arc<TelemetryRuntime>>,
-    pub(crate) cwd: PathBuf,
     pub(crate) sessions: SessionFactoryConfig,
 }
 
-#[derive(Default)]
-pub(crate) struct ClientSlot {
-    occupied: AtomicBool,
-    generation: watch::Sender<u64>,
-}
-
-impl ClientSlot {
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn subscribe(&self) -> watch::Receiver<u64> {
-        self.generation.subscribe()
-    }
-}
-
-#[must_use = "the client must be released after serving or a failed handshake"]
-pub(crate) struct ClientGuard {
-    state: Option<Arc<AcpState>>,
-}
-
-impl ClientGuard {
-    pub(crate) async fn serve(
-        self,
-        transport: impl ConnectTo<Agent> + 'static,
-        stop: CancellationToken,
-    ) -> Result<(), Error> {
-        let state = self.state.as_ref().expect("attached client").clone();
-        state.serve_attached(transport, stop, self, agent_client_protocol::NullRun).await
-    }
-
-    pub(crate) async fn release(mut self) {
-        let state = self.state.as_ref().expect("attached client");
-        state.release_client().await;
-        self.state = None;
-    }
-}
-
-impl Drop for ClientGuard {
-    fn drop(&mut self) {
-        if let Some(state) = self.state.take() {
-            tokio::spawn(async move { state.release_client().await });
-        }
-    }
-}
-
 impl AcpState {
-    pub(crate) fn try_attach(self: &Arc<Self>) -> Option<ClientGuard> {
-        if self.stop.is_cancelled() {
-            return None;
-        }
-        self.client_slot.occupied.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).ok()?;
-        Some(ClientGuard { state: Some(self.clone()) })
-    }
-
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn client_slot(&self) -> &ClientSlot {
-        &self.client_slot
-    }
-
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn sub_agents(&self) -> &aether_core::core::SubAgentSessions {
         self.factory.sub_agents()
-    }
-
-    pub(crate) async fn serve(
-        self: &Arc<Self>,
-        transport: impl ConnectTo<Agent> + 'static,
-        stop: CancellationToken,
-    ) -> Result<(), Error> {
-        let guard = self.try_attach().ok_or_else(|| Error::internal_error().data("client already attached"))?;
-        guard.serve(transport, stop).await
-    }
-
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) async fn serve_with(
-        self: &Arc<Self>,
-        transport: impl ConnectTo<Agent> + 'static,
-        stop: CancellationToken,
-        on_connected: oneshot::Sender<ConnectionTo<Client>>,
-    ) -> Result<(), Error> {
-        let guard = self.try_attach().ok_or_else(|| Error::internal_error().data("client already attached"))?;
-        self.serve_attached(transport, stop, guard, foxfire_acp::testing::CaptureConnection(on_connected)).await
     }
 
     pub(crate) fn new(config: AcpStateConfig) -> Self {
@@ -159,8 +70,8 @@ impl AcpState {
     pub(crate) fn with_login(config: AcpStateConfig, login: Arc<dyn ProviderLogin>) -> Self {
         let factory = SessionFactory::new(
             config.sessions,
-            Arc::clone(&config.session_store),
-            Arc::clone(&config.oauth_credential_store),
+            config.session_store,
+            config.oauth_credential_store,
             config.telemetry.as_ref().map(|runtime| runtime.observer_factory()),
         );
         let mut seen = HashSet::new();
@@ -170,16 +81,11 @@ impl AcpState {
             .collect();
         Self {
             auth_providers,
-            client_slot: ClientSlot::default(),
             login,
-            registry: SessionRegistry::new(),
-            stop: CancellationToken::new(),
-            session_store: config.session_store,
+            active: Mutex::default(),
             workspace_manager: config.workspace_manager,
-            oauth_credential_store: config.oauth_credential_store,
             factory,
             telemetry: config.telemetry,
-            cwd: config.cwd,
         }
     }
 
@@ -187,13 +93,8 @@ impl AcpState {
         info!("Received initialize request: {:?}", args);
         self.factory.set_elicitation(mcp_elicitation(&args.capabilities));
         let prompt_capabilities = prompt_capabilities_for_models(&self.factory.available_models().await);
-        let aether_capabilities = AetherCapabilities {
-            prompt_search: true,
-            session_preview: true,
-            workspace_move: true,
-            git_diff: true,
-            workspace_status: true,
-        };
+        let aether_capabilities =
+            AetherCapabilities { prompt_search: true, session_preview: true, workspace_move: true };
         let session_capabilities = acp::SessionCapabilities::new()
             .prompt(prompt_capabilities)
             .mcp(
@@ -205,14 +106,7 @@ impl AcpState {
             .title(acp::SessionTitleCapabilities::new())
             .meta(Some(aether_capabilities.to_meta()));
 
-        let session_id = self.registry.session_id().await;
-        let cwd = session_id
-            .as_ref()
-            .and_then(|id| self.session_store.session_cwd(id.0.as_ref()))
-            .unwrap_or_else(|| self.cwd.clone());
-        let remote_meta = Some(RemoteServerInfo { cwd, session_id }.to_meta());
         Ok(InitializeResponse::new(ProtocolVersion::V2, Implementation::new("Aether", "0.1.0"))
-            .meta(remote_meta)
             .capabilities(
                 AgentCapabilities::new()
                     .session(session_capabilities)
@@ -225,7 +119,7 @@ impl AcpState {
         let accounts: Vec<_> = self
             .auth_providers
             .iter()
-            .filter_map(|model| provider_account(model, self.oauth_credential_store.as_ref()))
+            .filter_map(|model| provider_account(model, self.factory.oauth_credential_store.as_ref()))
             .collect();
         let state = if accounts.is_empty() { acp::AuthState::Unauthenticated } else { acp::AuthState::Authenticated };
         acp::AuthStatusResponse::new(state).accounts(accounts)
@@ -240,7 +134,7 @@ impl AcpState {
         let method_id = args.method_id.0.as_ref();
         match method_id {
             "codex" => {
-                self.login.login(self.oauth_credential_store.as_ref()).await.map_err(|e| {
+                self.login.login(self.factory.oauth_credential_store.as_ref()).await.map_err(|e| {
                     error!("OAuth flow failed for {method_id}: {e}");
                     Error::internal_error()
                 })?;
@@ -257,45 +151,10 @@ impl AcpState {
         req: NewSessionRequest,
         cx: &ConnectionTo<Client>,
     ) -> Result<NewSessionResponse, Error> {
-        let init = self.factory.prepare_new(req, Some(cx)).await?;
-        let session_id = init.session_id.clone();
-        let (config_options, _) = self.activate(&mut self.registry.lock().await, init).await?;
+        let session = self.factory.prepare_new(req, cx).await?;
+        let session_id = session.io.session_id().clone();
+        let config_options = self.active.lock().await.activate(session).await?;
         Ok(NewSessionResponse::new(session_id).config_options(config_options))
-    }
-
-    pub(super) async fn start_session(&self, prompt: String) -> Result<SessionId, Error> {
-        let request = NewSessionRequest::new(acp::AbsolutePath::new(self.cwd.clone()));
-        let init = self.factory.prepare_new(request, None).await?;
-        let session_id = init.session_id.clone();
-        let (_, commands) = self.activate(&mut self.registry.lock().await, init).await?;
-        commands
-            .send(SessionCommand::Prompt {
-                content: vec![ContentBlock::text(prompt.clone())],
-                display_content: vec![prompt.into()],
-                client_connection: ClientConnection::Detached,
-            })
-            .await
-            .map_err(|_| Error::internal_error())?;
-        Ok(session_id)
-    }
-
-    async fn activate(
-        &self,
-        active: &mut ActiveSession<'_>,
-        init: SessionActorInit,
-    ) -> Result<(Vec<acp::SessionConfigOption>, mpsc::Sender<SessionCommand>), Error> {
-        let config_options = init.config.config_options(
-            &init.modes,
-            &init.available,
-            init.specs.catalog(),
-            init.oauth_credential_store.as_ref(),
-        );
-        let session_id = init.session_id.clone();
-        let commands = active.replace(session_id, SessionActor::spawn(init)).await.map_err(|e| {
-            error!("Failed to start session actor: {e}");
-            Error::internal_error().data(e.to_string())
-        })?;
-        Ok((config_options, commands))
     }
 
     pub(crate) async fn logout(
@@ -303,7 +162,11 @@ impl AcpState {
         _req: LogoutAuthRequest,
         cx: &ConnectionTo<Client>,
     ) -> Result<LogoutAuthResponse, Error> {
-        self.oauth_credential_store.delete("codex").await.map_err(|e| Error::internal_error().data(e.to_string()))?;
+        self.factory
+            .oauth_credential_store
+            .delete("codex")
+            .await
+            .map_err(|e| Error::internal_error().data(e.to_string()))?;
         self.factory.forget_cached_credentials().await;
         self.broadcast_auth_state(cx).await;
         Ok(LogoutAuthResponse::new())
@@ -313,51 +176,45 @@ impl AcpState {
         &self,
         req: ResumeSessionRequest,
         cx: &ConnectionTo<Client>,
-    ) -> Result<ResumeSessionResponse, Error> {
+        responder: Responder<ResumeSessionResponse>,
+    ) {
         let replay = match &req.replay_from {
             Some(acp::ReplayFrom::Start(_)) => true,
             None => false,
-            Some(_) => return Err(Error::invalid_params()),
+            Some(_) => {
+                let _ = responder.respond_with_error(Error::invalid_params());
+                return;
+            }
         };
-
-        let mut active = self.registry.lock().await;
-        if let Some(sender) = active.lookup(Some(req.session_id.0.as_ref())) {
+        let mut active = self.active.lock().await;
+        if let Some(sender) = active.sender(&req.session_id) {
             drop(active);
-            let (config_tx, config_rx) = oneshot::channel();
-
-            sender
-                .send(SessionCommand::Attach {
-                    connection: cx.clone(),
-                    cwd: req.cwd.into_inner(),
-                    mcp_servers: req.mcp_servers,
-                    replay,
-                    reply: config_tx,
-                })
-                .await
-                .map_err(|_| Error::internal_error())?;
-
-            let options = config_rx.await.map_err(|_| Error::internal_error())??;
-            return Ok(ResumeSessionResponse::new().config_options(options));
+            let command =
+                SessionCommand::Resume { cwd: req.cwd.into_inner(), mcp_servers: req.mcp_servers, replay, responder };
+            if let Err(closed) = sender.send(command).await {
+                closed.0.reject(Error::internal_error());
+            }
+            return;
         }
-
-        let init = self.factory.prepare_resume(req, cx, replay).await?;
-        let (config_options, _) = self.activate(&mut active, init).await?;
-        Ok(ResumeSessionResponse::new().config_options(config_options))
+        let result = match self.factory.prepare_resume(req, cx, replay).await {
+            Ok(session) => {
+                active.activate(session).await.map(|options| ResumeSessionResponse::new().config_options(options))
+            }
+            Err(error) => Err(error),
+        };
+        let _ = responder.respond_with_result(result);
     }
 
     pub(crate) async fn close_session(&self, req: CloseSessionRequest) -> Result<CloseSessionResponse, Error> {
-        let session_id = req.session_id.0.to_string();
-        if self.registry.lookup(Some(&session_id)).await.is_none() {
-            error!("Session not found for close: {session_id}");
-            return Err(Error::invalid_params().data(format!("unknown session: {session_id}")));
+        if !self.active.lock().await.close(&req.session_id).await {
+            return Err(Error::invalid_params().data(format!("unknown session: {}", req.session_id)));
         }
-        self.registry.stop().await;
         Ok(CloseSessionResponse::new())
     }
 
     pub(crate) fn list_sessions(&self, args: &ListSessionsRequest) -> Result<ListSessionsResponse, Error> {
         info!("Listing sessions, cwd filter: {:?}, cursor: {:?}", args.cwd, args.cursor);
-        let mut summaries = self.session_store.list();
+        let mut summaries = self.factory.session_store.list();
 
         if let Some(cwd) = args.cwd.as_ref() {
             summaries.retain(|s| s.meta.cwd == cwd.0);
@@ -381,7 +238,7 @@ impl AcpState {
     }
 
     pub(crate) fn set_session_title(&self, req: &SetSessionTitleRequest) -> Result<SetSessionTitleResponse, Error> {
-        match self.session_store.set_title(&req.session_id.0, &req.title) {
+        match self.factory.session_store.set_title(&req.session_id.0, &req.title) {
             Ok(title) => Ok(SetSessionTitleResponse::new(title)),
             Err(SessionStoreError::InvalidTitle) => {
                 Err(Error::invalid_params().data("session titles must not be blank"))
@@ -397,14 +254,14 @@ impl AcpState {
     }
 
     pub(crate) fn search_prompts(&self, params: &PromptSearchParams) -> Result<PromptSearchResponse, Error> {
-        self.session_store.search_prompts(&params.query, params.limit).map_err(|e| {
+        self.factory.session_store.search_prompts(&params.query, params.limit).map_err(|e| {
             error!("Prompt search failed: {e}");
             Error::internal_error()
         })
     }
 
     pub(crate) fn session_preview(&self, params: &SessionPreviewParams) -> Result<SessionPreviewResponse, Error> {
-        self.session_store.preview(&params.session_id).map_err(|e| {
+        self.factory.session_store.preview(&params.session_id).map_err(|e| {
             error!("Session preview failed: {e}");
             match e {
                 SessionStoreError::Io(error) if error.kind() == std::io::ErrorKind::NotFound => Error::invalid_params(),
@@ -415,63 +272,22 @@ impl AcpState {
 
     /// Lists managed workspaces sharing the session's repository.
     pub(crate) async fn workspace_list(&self, params: &WorkspaceListParams) -> Result<WorkspaceListResponse, Error> {
-        self.run_workspace_request(params.session_id.clone(), |_session_store, manager, src_cwd| {
-            manager
-                .list(&src_cwd)
-                .map(|workspaces| WorkspaceListResponse { workspaces })
-                .map_err(WorkspaceRequestError::Workspace)
-        })
-        .await
-    }
-
-    pub(crate) async fn workspace_status(
-        &self,
-        params: &WorkspaceStatusPayload,
-    ) -> Result<WorkspaceStatusResponse, Error> {
-        self.run_workspace_request(params.session_id.clone(), |_session_store, _manager, cwd| {
-            let display_dir = utils::home_relative_path(&cwd);
-            Ok(WorkspaceStatusResponse { display_dir, git_ref: current_ref(&cwd) })
-        })
-        .await
-    }
-
-    pub(crate) async fn git_diff(&self, params: GitDiffCommandPayload) {
-        let command = SessionCommand::GitDiff { command: params.command };
-        if self.send_command(&params.session_id, command).await.is_err() {
-            tracing::warn!("git diff command dropped: session {} is gone", params.session_id);
-        }
-    }
-
-    pub(crate) async fn git_diff_close(&self, params: &GitDiffClosePayload) {
-        let _ = self.send_command(&params.session_id, SessionCommand::GitDiffClose).await;
-    }
-
-    async fn send_command(&self, session_id: &str, command: SessionCommand) -> Result<(), Error> {
-        let (command, error) = match self.registry.lookup(Some(session_id)).await {
-            None => (command, Error::invalid_params()),
-            Some(sender) => match sender.send(command).await {
-                Ok(()) => return Ok(()),
-                Err(closed) => (closed.0, Error::internal_error()),
-            },
-        };
-        command.reject(error.clone());
-        Err(error)
+        self.workspace_request(&params.session_id, WorkspaceManager::list)
+            .await
+            .map(|workspaces| WorkspaceListResponse { workspaces })
     }
 
     /// Moves the session's uncommitted changes to the target workspace, stops
     /// the session, then relocates the stored session to the target directory.
     pub(crate) async fn workspace_move(&self, params: &WorkspaceMoveParams) -> Result<WorkspaceMoveResponse, Error> {
         let target = params.target.clone();
-        let new_cwd = self
-            .run_workspace_request(params.session_id.clone(), move |_session_store, manager, src_cwd| {
-                manager.move_to(&src_cwd, &target).map_err(WorkspaceRequestError::Workspace)
-            })
-            .await?;
+        let new_cwd =
+            self.workspace_request(&params.session_id, move |manager, cwd| manager.move_to(cwd, &target)).await?;
 
-        let mut active = self.registry.lock().await;
-        active.stop_matching(Some(&params.session_id)).await;
+        let mut active = self.active.lock().await;
+        active.close(&acp::SessionId::new(params.session_id.clone())).await;
         let (session_store, session_id, relocated_cwd) =
-            (Arc::clone(&self.session_store), params.session_id.clone(), new_cwd.clone());
+            (Arc::clone(&self.factory.session_store), params.session_id.clone(), new_cwd.clone());
         spawn_blocking(move || session_store.relocate(&session_id, &relocated_cwd))
             .await
             .map_err(|e| Error::internal_error().data(format!("workspace task failed: {e}")))?
@@ -482,45 +298,23 @@ impl AcpState {
         Ok(WorkspaceMoveResponse { new_cwd })
     }
 
-    async fn run_workspace_request<T, F>(&self, session_id: String, op: F) -> Result<T, Error>
-    where
-        T: Send + 'static,
-        F: FnOnce(&SessionStore, &WorkspaceManager, PathBuf) -> Result<T, WorkspaceRequestError> + Send + 'static,
-    {
-        let session_store = Arc::clone(&self.session_store);
-        let manager = Arc::clone(&self.workspace_manager);
-        spawn_blocking(move || {
-            let src_cwd = session_store
-                .session_cwd(&session_id)
-                .ok_or_else(|| WorkspaceRequestError::UnknownSession(session_id.clone()))?;
-            op(&session_store, &manager, src_cwd)
-        })
-        .await
-        .map_err(|e| Error::internal_error().data(format!("workspace task failed: {e}")))?
-        .map_err(workspace_request_error)
-    }
-
     /// Route a prompt to its session actor for validation and acceptance.
     pub(crate) async fn route_prompt(&self, args: PromptRequest, responder: Responder<PromptResponse>) {
         info!("Received prompt for session: {:?}", args.session_id);
-        let session_id = args.session_id.0.to_string();
+        let session_id = args.session_id;
         let display_content = foxfire_acp::content::display_content_blocks(&args.prompt);
         let content = map_acp_to_content_blocks(args.prompt);
-        let command = SessionCommand::Prompt {
-            content,
-            display_content,
-            client_connection: ClientConnection::attached(responder),
-        };
-        self.route(&session_id, command).await;
+        let command = SessionCommand::Prompt { content, display_content, responder };
+        let _ = self.dispatch(&session_id, command).await;
     }
 
     pub(crate) async fn cancel(&self, args: CancelSessionNotification) -> Result<(), Error> {
         info!("Received cancel for session: {:?}", args.session_id);
-        let session_id = args.session_id.0.to_string();
-        if self.factory.sub_agents().cancel(&session_id) {
+        let session_id = args.session_id;
+        if self.factory.sub_agents().cancel(&session_id.0) {
             return Ok(());
         }
-        self.send_command(&session_id, SessionCommand::Cancel).await
+        self.dispatch(&session_id, SessionCommand::Cancel).await
     }
 
     pub(crate) async fn set_session_config_option(
@@ -528,33 +322,13 @@ impl AcpState {
         args: SetSessionConfigOptionRequest,
         responder: Responder<SetSessionConfigOptionResponse>,
     ) {
-        let session_id = args.session_id.0.to_string();
-        let config_id = args.config_id.0.to_string();
-        let value = match args.value {
-            acp::SessionConfigOptionValue::Id { value } => value.0.to_string(),
-            acp::SessionConfigOptionValue::Boolean { value } => value.to_string(),
-            _ => {
-                respond_err(responder, Error::invalid_params());
-                return;
+        match ConfigSetting::try_from(&args) {
+            Ok(setting) => {
+                let _ = self.dispatch(&args.session_id, SessionCommand::SetConfig { setting, responder }).await;
             }
-        };
-        info!("set_session_config_option: session={session_id}, config={config_id}, value={value}");
-
-        let setting = match ConfigSetting::parse(&config_id, &value) {
-            Ok(setting) => setting,
-            Err(e) => {
-                error!("{e}");
-                respond_err(responder, Error::invalid_params());
-                return;
+            Err(error) => {
+                let _ = responder.respond_with_error(error);
             }
-        };
-
-        self.route(&session_id, SessionCommand::SetConfig { setting, responder }).await;
-    }
-
-    async fn route(&self, session_id: &str, command: SessionCommand) {
-        if let Err(error) = self.send_command(session_id, command).await {
-            error!("Could not route command to session {session_id}: {error:?}");
         }
     }
 
@@ -562,81 +336,68 @@ impl AcpState {
         info!("Received MCP ext request: {:?}", request);
         match request {
             McpRequest::Authenticate { session_id, server_name } => {
-                self.send_command(&session_id, SessionCommand::AuthenticateMcp { server_name }).await
+                self.dispatch(&acp::SessionId::new(session_id), SessionCommand::AuthenticateMcp { server_name }).await
             }
         }
     }
 
-    pub(super) fn stop_token(&self) -> CancellationToken {
-        self.stop.clone()
-    }
-
-    /// Join the active actor when its host is shutting down.
-    pub(super) async fn shutdown_all(&self) {
-        self.stop.cancel();
-        self.registry.stop().await;
+    pub(super) async fn shutdown(&self) {
+        self.active.lock().await.stop().await;
         if let Some(telemetry) = &self.telemetry {
             telemetry.shutdown_or_log();
         }
     }
 
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) async fn register_session(&self, init: SessionActorInit) {
-        let session_id = init.session_id.clone();
-        let start = SessionActor::spawn(init);
-        self.registry.lock().await.replace(session_id, start).await.expect("test session actor spawns");
+    async fn dispatch(&self, id: &acp::SessionId, command: SessionCommand) -> Result<(), Error> {
+        let Some(sender) = self.active.lock().await.sender(id) else {
+            command.reject(Error::invalid_params());
+            return Err(Error::invalid_params());
+        };
+        sender.send(command).await.map_err(|closed| {
+            closed.0.reject(Error::internal_error());
+            Error::internal_error()
+        })
     }
 
-    async fn serve_attached(
-        self: &Arc<Self>,
-        transport: impl ConnectTo<Agent> + 'static,
-        stop: CancellationToken,
-        guard: ClientGuard,
-        runner: impl agent_client_protocol::RunWithConnectionTo<Client> + 'static,
-    ) -> Result<(), Error> {
-        let result = acp_agent_builder(self.clone())
-            .with_runner(runner)
-            .connect_with(transport, async move |cx| {
-                tokio::select! {
-                    biased;
-                    () = stop.cancelled() => {},
-                    () = cx.incoming_closed() => {},
-                }
-                Ok(())
-            })
-            .await;
-        guard.release().await;
-        result
-    }
-
-    async fn release_client(&self) {
-        self.detach_client().await;
-        self.client_slot.generation.send_modify(|generation| {
-            *generation += 1;
-            self.client_slot.occupied.store(false, Ordering::Release);
-        });
-    }
-
-    /// Detach output without interrupting the active session's work.
-    async fn detach_client(&self) {
-        let Some(sender) = self.registry.lookup(None).await else { return };
-        let (reply, response) = oneshot::channel();
-        if sender.send(SessionCommand::Detach { reply }).await.is_ok() {
-            let _ = response.await;
-        }
+    async fn workspace_request<T: Send + 'static>(
+        &self,
+        id: &str,
+        op: impl FnOnce(&WorkspaceManager, &Path) -> Result<T, WorkspaceError> + Send + 'static,
+    ) -> Result<T, Error> {
+        let store = self.factory.session_store.clone();
+        let manager = self.workspace_manager.clone();
+        let id = id.to_owned();
+        spawn_blocking(move || {
+            let cwd =
+                store.session_cwd(&id).ok_or_else(|| Error::invalid_params().data(format!("unknown session: {id}")))?;
+            op(&manager, &cwd).map_err(|error| workspace_error(&error))
+        })
+        .await
+        .map_err(|error| Error::internal_error().data(format!("workspace task failed: {error}")))?
     }
 
     async fn broadcast_auth_state(&self, cx: &ConnectionTo<Client>) {
         let status = self.auth_status();
         notify(cx, acp::AuthStatusUpdateNotification::new(status.state).accounts(status.accounts));
-        self.broadcast_config_options().await;
-    }
 
-    async fn broadcast_config_options(&self) {
-        if let Some(sender) = self.registry.lookup(None).await {
+        let sender = self.active.lock().await.current_sender();
+        if let Some(sender) = sender {
             let _ = sender.send(SessionCommand::RefreshConfigOptions).await;
         }
     }
+}
+
+pub(crate) fn validate_prompt_support(model_value: &str, content: &[ContentBlock]) -> Result<(), Error> {
+    let image = content.iter().any(ContentBlock::is_image);
+    let audio = content.iter().any(|block| matches!(block, ContentBlock::Audio { .. }));
+    if !image && !audio {
+        return Ok(());
+    }
+
+    let spec = model_value.parse::<ModelSpec>().map_err(|_| Error::invalid_params())?;
+    let supported =
+        spec.models().iter().all(|model| (!image || model.supports_image()) && (!audio || model.supports_audio()));
+    if supported { Ok(()) } else { Err(Error::invalid_params()) }
 }
 
 struct CodexLogin;
@@ -645,26 +406,6 @@ struct CodexLogin;
 impl ProviderLogin for CodexLogin {
     async fn login(&self, store: &dyn OAuthCredentialStorage) -> Result<(), llm::LlmError> {
         llm::perform_codex_oauth_flow(store).await
-    }
-}
-
-fn respond_err<T: agent_client_protocol::JsonRpcResponse>(responder: Responder<T>, error: Error) {
-    if let Err(e) = responder.respond_with_error(error) {
-        error!("failed to send error response: {e:?}");
-    }
-}
-
-enum WorkspaceRequestError {
-    UnknownSession(String),
-    Workspace(WorkspaceError),
-}
-
-fn workspace_request_error(e: WorkspaceRequestError) -> Error {
-    match e {
-        WorkspaceRequestError::UnknownSession(session_id) => {
-            Error::invalid_params().data(format!("unknown session: {session_id}"))
-        }
-        WorkspaceRequestError::Workspace(e) => workspace_error(&e),
     }
 }
 
@@ -714,81 +455,4 @@ fn prompt_capabilities_for_models(models: &[LlmModel]) -> PromptCapabilities {
         .embedded_context(PromptEmbeddedContextCapabilities::new())
         .image(models.iter().any(LlmModel::supports_image).then(PromptImageCapabilities::new))
         .audio(models.iter().any(LlmModel::supports_audio).then(PromptAudioCapabilities::new))
-}
-
-pub(crate) fn validate_prompt_support(model_value: &str, content: &[ContentBlock]) -> Result<(), Error> {
-    let image = content.iter().any(ContentBlock::is_image);
-    let audio = content.iter().any(|block| matches!(block, ContentBlock::Audio { .. }));
-    if !image && !audio {
-        return Ok(());
-    }
-
-    let spec = model_value.parse::<ModelSpec>().map_err(|_| Error::invalid_params())?;
-    let supported =
-        spec.models().iter().all(|model| (!image || model.supports_image()) && (!audio || model.supports_audio()));
-    if supported { Ok(()) } else { Err(Error::invalid_params()) }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SONNET: &str = "anthropic:claude-sonnet-4-6";
-    const AUDIO_ONLY: &str = "bedrock:mistral.voxtral-small-24b-2507";
-
-    fn text_only_model() -> LlmModel {
-        // Upstream model metadata changes weekly, so look the fixture up instead of pinning a model id.
-        LlmModel::all()
-            .iter()
-            .find(|model| !model.supports_image() && !model.supports_audio())
-            .cloned()
-            .expect("catalog contains a text-only model")
-    }
-
-    #[test]
-    fn mcp_elicitation_capabilities_mirror_the_acp_client() {
-        let none = mcp_elicitation(&acp::ClientCapabilities::new());
-        assert_eq!(none, ElicitationCapability::new());
-
-        let form_only = acp::ClientCapabilities::new()
-            .elicitation(acp::ElicitationCapabilities::new().form(acp::ElicitationFormCapabilities::new()));
-        assert_eq!(
-            mcp_elicitation(&form_only),
-            ElicitationCapability::new().with_form(FormElicitationCapability::new())
-        );
-
-        let url_only = acp::ClientCapabilities::new()
-            .elicitation(acp::ElicitationCapabilities::new().url(acp::ElicitationUrlCapabilities::new()));
-        assert_eq!(mcp_elicitation(&url_only), ElicitationCapability::new().with_url(UrlElicitationCapability::new()));
-    }
-
-    #[test]
-    fn prompt_capabilities_reflect_available_modalities() {
-        let image_only = prompt_capabilities_for_models(&[SONNET.parse().unwrap()]);
-        assert!(image_only.image.is_some());
-        assert!(image_only.audio.is_none());
-
-        let audio_capable = prompt_capabilities_for_models(&[AUDIO_ONLY.parse().unwrap()]);
-        assert!(audio_capable.image.is_none());
-        assert!(audio_capable.audio.is_some());
-
-        let text_only = prompt_capabilities_for_models(&[text_only_model()]);
-        assert!(text_only.image.is_none());
-        assert!(text_only.audio.is_none());
-    }
-
-    #[test]
-    fn validate_prompt_support_requires_all_selected_models_to_support_media() {
-        let image_content = vec![ContentBlock::Image { data: "aW1n".to_string(), mime_type: "image/png".to_string() }];
-        let audio_content =
-            vec![ContentBlock::Audio { data: "YXVkaW8=".to_string(), mime_type: "audio/wav".to_string() }];
-
-        let text_only = text_only_model().to_string();
-        assert!(validate_prompt_support(SONNET, &image_content).is_ok());
-        assert!(validate_prompt_support(&text_only, &image_content).is_err());
-        assert!(validate_prompt_support(AUDIO_ONLY, &audio_content).is_ok());
-        assert!(validate_prompt_support(SONNET, &audio_content).is_err());
-        assert!(validate_prompt_support(format!("{SONNET},{text_only}").as_str(), &image_content).is_err());
-        assert!(validate_prompt_support(format!("{AUDIO_ONLY},{text_only}").as_str(), &audio_content).is_err());
-    }
 }

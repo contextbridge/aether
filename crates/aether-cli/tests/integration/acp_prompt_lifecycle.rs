@@ -4,8 +4,9 @@ use aether_sessions::{SessionEvent, UserEvent};
 use agent_client_protocol::ErrorCode;
 use agent_client_protocol::schema::MaybeUndefined;
 use agent_client_protocol::v2::schema::{
-    CancelSessionNotification, CloseSessionRequest, ContentBlock, Cost, ImageContent, ListSessionsRequest, MessageId,
-    PromptRequest, PromptResponse, ResourceLink, SessionId, SessionUpdate, StateUpdate, StopReason, UsageUpdate,
+    self as acp, CancelSessionNotification, CloseSessionRequest, ContentBlock, Cost, ImageContent, ListSessionsRequest,
+    MessageId, PromptRequest, PromptResponse, ResourceLink, SessionId, SessionUpdate, StateUpdate, StopReason,
+    UsageUpdate,
 };
 use foxfire_acp::mcp_status::{McpServerStatus, McpServerStatusEntry};
 use llm::LlmResponse;
@@ -16,7 +17,6 @@ use tokio::sync::Notify;
 #[tokio::test(flavor = "current_thread")]
 async fn resource_link_survives_live_echo_and_replay() -> TestResult {
     AcpTestHarness::run(|mut harness| async move {
-        harness.append_stored_session("attachment", "2026-05-01T00:00:00Z");
         let provider = FakeLlmProvider::new(vec![llm_response().text(&["reply"]).build()]);
         let id = harness.session("attachment", provider).model("anthropic:claude-sonnet-4-6").insert().await;
         let link = ContentBlock::ResourceLink(
@@ -49,10 +49,170 @@ async fn resource_link_survives_live_echo_and_replay() -> TestResult {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn media_prompts_stream_text_and_thoughts_once_and_replay_only_stable_snapshots() {
+    AcpTestHarness::run(|mut harness| async move {
+        let resource =
+            ContentBlock::Resource(acp::EmbeddedResource::new(acp::EmbeddedResourceResource::TextResourceContents(
+                acp::TextResourceContents::new("contents", "file://source"),
+            )));
+        for (name, model, media, expected) in [
+            (
+                "image",
+                "anthropic:claude-sonnet-4-6",
+                ContentBlock::Image(ImageContent::new("aW1n", "image/png")),
+                llm::ContentBlock::image("aW1n", "image/png"),
+            ),
+            (
+                "audio",
+                "bedrock:mistral.voxtral-small-24b-2507",
+                ContentBlock::Audio(acp::AudioContent::new("YXVkaW8=", "audio/wav")),
+                llm::ContentBlock::Audio { data: "YXVkaW8=".into(), mime_type: "audio/wav".into() },
+            ),
+        ] {
+            let provider = FakeLlmProvider::new(vec![
+                llm_response().reasoning(&["think", " first"]).text(&["hello", " world"]).build(),
+            ]);
+            let id = harness.session(name, provider).model(model).insert().await;
+            let blocks = vec![ContentBlock::from("hello"), media, resource.clone()];
+            let response = harness
+                .client_cx
+                .send_request(PromptRequest::new(id.clone(), blocks.clone()))
+                .block_task()
+                .await
+                .unwrap();
+            let live = harness.updates_until(&id, is_idle).await;
+            let events = harness.stored_events(&id);
+            let Some(SessionEvent::User(UserEvent::Message { content, .. })) =
+                events.iter().find(|event| matches!(event, SessionEvent::User(_)))
+            else {
+                panic!("missing stored prompt")
+            };
+            assert_eq!(
+                content,
+                &[
+                    llm::ContentBlock::text("hello"),
+                    expected,
+                    llm::ContentBlock::text("<file uri=\"file://source\">\ncontents\n</file>")
+                ]
+            );
+
+            let Some(SessionUpdate::AgentMessage(reply)) =
+                live.iter().find(|u| matches!(u, SessionUpdate::AgentMessage(_)))
+            else {
+                panic!("missing reply")
+            };
+            let thought_id = MessageId::new(format!("{}:thought", reply.message_id.0));
+            let snapshots = [
+                SessionUpdate::UserMessage(
+                    acp::UserMessage::new(response.message_id)
+                        .content(foxfire_acp::content::display_content_blocks(&blocks)),
+                ),
+                SessionUpdate::AgentMessage(
+                    acp::AgentMessage::new(reply.message_id.clone()).content(vec!["hello world".into()]),
+                ),
+                SessionUpdate::AgentThought(
+                    acp::AgentThought::new(thought_id.clone()).content(vec!["think first".into()]),
+                ),
+            ];
+            let thought = |text: &str| {
+                SessionUpdate::AgentThoughtChunk(acp::ContentChunk::new(ContentBlock::from(text), thought_id.clone()))
+            };
+            let reply_id = reply.message_id.clone();
+            let text = |text: &str| {
+                SessionUpdate::AgentMessageChunk(acp::ContentChunk::new(ContentBlock::from(text), reply_id.clone()))
+            };
+            assert_eq!(
+                message_updates(live),
+                [
+                    snapshots[0].clone(),
+                    thought("think"),
+                    thought(" first"),
+                    text("hello"),
+                    text(" world"),
+                    snapshots[1].clone(),
+                    snapshots[2].clone(),
+                ]
+            );
+            for _ in 0..2 {
+                harness.resume_with_replay(&id).await;
+                assert_eq!(message_updates(harness.updates_until(&id, is_idle).await), snapshots);
+            }
+        }
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn replay_restores_mixed_media_without_exposing_agent_switches() {
+    AcpTestHarness::run(|mut harness| async move {
+        let id = harness
+            .transcript("mixed")
+            .user(vec![
+                llm::ContentBlock::text("hello"),
+                llm::ContentBlock::image("aW1n", "image/png"),
+                llm::ContentBlock::Audio { data: "YXVkaW8=".into(), mime_type: "audio/wav".into() },
+            ])
+            .switch("Planner", "Coder")
+            .reply("reply")
+            .save();
+        harness.switching().resume(id.clone()).await;
+        harness.resume_with_replay(&id).await;
+        let updates = message_updates(harness.updates_until(&id, is_idle).await);
+        let [SessionUpdate::UserMessage(user), SessionUpdate::AgentMessage(reply)] = updates.as_slice() else {
+            panic!("unexpected replay: {updates:?}")
+        };
+        assert_eq!(
+            user.content.value().unwrap(),
+            &[
+                ContentBlock::from("hello"),
+                ContentBlock::Image(ImageContent::new("aW1n", "image/png")),
+                ContentBlock::Audio(acp::AudioContent::new("YXVkaW8=", "audio/wav")),
+            ]
+        );
+        assert_eq!(reply.content.value().unwrap(), &[ContentBlock::from("reply")]);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn replay_collapses_compactions_at_their_original_position() {
+    use aether_core::events::{CompactionOutcome, ContextEvent};
+    AcpTestHarness::run(|mut harness| async move {
+        let start = |id: &str| ContextEvent::CompactionStarted { compaction_id: id.into(), message_count: 2 };
+        let id = harness
+            .transcript("compact")
+            .context(start("finished"))
+            .prompt("next")
+            .context(ContextEvent::CompactionResult {
+                compaction_id: "finished".into(),
+                message_id: "summary".into(),
+                summary: "earlier".into(),
+                messages_removed: 2,
+            })
+            .context(ContextEvent::CompactionEnded {
+                compaction_id: "finished".into(),
+                outcome: CompactionOutcome::Completed,
+            })
+            .context(start("unfinished"))
+            .save();
+        harness.resume(&id).await;
+        harness.resume_with_replay(&id).await;
+        let mut updates = harness.updates_until(&id, is_idle).await;
+        updates.retain(|u| matches!(u, SessionUpdate::CompactionUpdate(_) | SessionUpdate::UserMessage(_)));
+        let [SessionUpdate::CompactionUpdate(done), SessionUpdate::UserMessage(_)] = updates.as_slice() else {
+            panic!("unexpected replay: {updates:?}")
+        };
+        assert_eq!(done.status, MaybeUndefined::Value(acp::CompactionStatus::Completed));
+        assert_eq!(done.summary.value().unwrap(), &[ContentBlock::from("earlier")]);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn cancel_during_mcp_prompt_expansion_does_not_wait_for_the_server() {
     AcpTestHarness::run(|mut harness| async move {
         let expansion = harness.pause_prompt_expansion();
-        let session = harness.insert_agent_switching_session().await;
+        let session = harness.switching().start().await;
         let id = session.session_id().clone();
         let prompt = harness.prompt(&id, "/plan");
         expansion.reached().await;
@@ -70,7 +230,7 @@ async fn cancel_during_mcp_prompt_expansion_does_not_wait_for_the_server() {
 async fn cancel_during_prompt_expansion_reports_no_turn() -> TestResult {
     AcpTestHarness::run(|mut harness| async move {
         let expansion = harness.pause_prompt_expansion();
-        let session = harness.insert_agent_switching_session().await;
+        let session = harness.switching().start().await;
         let id = session.session_id().clone();
         let prompt = harness.prompt(&id, "/plan");
         expansion.reached().await;
@@ -113,7 +273,8 @@ async fn usage_updates_report_the_context_window_and_the_session_cost_once_a_cal
         let unpriced = harness.session("unpriced", unpriced).insert().await;
         let unpriced = last_usage(&mut harness, &unpriced).await;
 
-        assert_eq!((priced.used, priced.size), (1_000, 100_000));
+        assert_eq!(priced.used, MaybeUndefined::Value(1_000));
+        assert_eq!(priced.size, MaybeUndefined::Value(100_000));
         let MaybeUndefined::Value(Cost { amount, currency, .. }) = priced.cost else {
             panic!("a priced session reports its cost: {priced:?}");
         };
@@ -138,7 +299,6 @@ async fn provider_failure_after_acceptance_reports_error_and_idle() {
 #[tokio::test(flavor = "current_thread")]
 async fn failed_turn_is_reported_once_under_a_stable_id_and_kept_out_of_resumed_history() {
     AcpTestHarness::run(|mut harness| async move {
-        harness.append_stored_session("failed-turn", "2026-05-01T00:00:00Z");
         let id = harness.session("failed-turn", failing_provider()).insert().await;
 
         harness.prompt(&id, "hi").await.unwrap();
@@ -316,7 +476,6 @@ async fn prompt_sent_while_running_is_inserted_after_the_current_reply() -> Test
 async fn queued_prompt_is_resumed_where_it_was_inserted() -> TestResult {
     AcpTestHarness::run(|mut harness| async move {
         let id = SessionId::new("queued-prompt-resume");
-        harness.append_stored_session(&id.0, "2026-05-01T00:00:00Z");
         queue_prompt_behind_running_reply(&mut harness, &id).await?;
         harness.expect_idle(&id, StopReason::EndTurn).await;
 
@@ -335,7 +494,7 @@ async fn queued_prompt_is_resumed_where_it_was_inserted() -> TestResult {
 async fn prompts_sent_together_are_inserted_in_submission_order() -> TestResult {
     AcpTestHarness::run(|mut harness| async move {
         let expansion = harness.pause_prompt_expansion();
-        let session = harness.insert_agent_switching_session().await;
+        let session = harness.switching().start().await;
         let id = session.session_id().clone();
         let slow = harness.prompt(&id, "/plan");
         expansion.reached().await;
@@ -358,7 +517,6 @@ async fn prompts_sent_together_are_inserted_in_submission_order() -> TestResult 
 async fn cancel_rejects_a_prompt_queued_behind_the_running_reply() -> TestResult {
     AcpTestHarness::run(|mut harness| async move {
         let id = SessionId::new("cancelled-queue");
-        harness.append_stored_session(&id.0, "2026-05-01T00:00:00Z");
         let (_release, second) = queue_prompt_behind_paused_reply(&mut harness, &id, &[]).await?;
         harness.client_cx.send_notification(CancelSessionNotification::new(id.clone()))?;
 
@@ -454,6 +612,22 @@ fn assert_inserted_within_turn_after(updates: &[SessionUpdate], reply: &str, pro
 
 fn position(updates: &[SessionUpdate], predicate: impl Fn(&SessionUpdate) -> bool) -> usize {
     updates.iter().position(predicate).unwrap_or_else(|| panic!("expected a matching update in {updates:?}"))
+}
+
+fn message_updates(updates: Vec<SessionUpdate>) -> Vec<SessionUpdate> {
+    updates
+        .into_iter()
+        .filter(|u| {
+            matches!(
+                u,
+                SessionUpdate::UserMessage(_)
+                    | SessionUpdate::AgentMessage(_)
+                    | SessionUpdate::AgentThought(_)
+                    | SessionUpdate::AgentMessageChunk(_)
+                    | SessionUpdate::AgentThoughtChunk(_)
+            )
+        })
+        .collect()
 }
 
 fn is_agent_message(update: &SessionUpdate, text: &str) -> bool {

@@ -67,6 +67,50 @@ async fn sub_agent_tool_calls_report_on_the_sub_agent_session() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn sub_agent_task_statuses_follow_the_background_job() {
+    use acp::ToolCallStatus;
+
+    let request = ToolCallRequest { id: "job".into(), name: "worker__run".into(), arguments: "{}".into() };
+    let status = |status: &str| {
+        sub_agent(AgentEvent::Tool(ToolEvent::TaskStatus {
+            request: request.clone(),
+            task_id: "task".into(),
+            status: status.into(),
+            status_message: None,
+        }))
+    };
+    let notifications = spawn_sub_agents([
+        status("working"),
+        status("input_required"),
+        status("completed"),
+        status("failed"),
+        status("cancelled"),
+        sub_agent(AgentEvent::Tool(ToolEvent::TaskCancelled { request, task_id: "task".into() })),
+    ])
+    .await;
+    let statuses: Vec<_> = notifications
+        .into_iter()
+        .map(|notification| {
+            assert_eq!(notification.session_id, SessionId::new("child"));
+            let SessionUpdate::ToolCallUpdate(tool) = notification.update else { panic!("expected task update") };
+            assert_eq!(tool.tool_call_id.0.as_ref(), "job");
+            tool.status.value().unwrap().clone()
+        })
+        .collect();
+    assert_eq!(
+        statuses,
+        [
+            ToolCallStatus::InProgress,
+            ToolCallStatus::Pending,
+            ToolCallStatus::Completed,
+            ToolCallStatus::Failed,
+            ToolCallStatus::Cancelled,
+            ToolCallStatus::Cancelled
+        ]
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn nested_sub_agents_are_announced_on_the_sub_agent_that_spawned_them() {
     let grandchild = SubAgentProgressPayload {
         session_id: "grandchild".into(),

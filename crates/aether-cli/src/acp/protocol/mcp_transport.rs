@@ -1,7 +1,6 @@
 use agent_client_protocol::util::MatchDispatchFrom;
 use agent_client_protocol::v2::schema::{
-    McpRequestId, McpServer, McpServerAcp, McpServerAcpId, MessageMcpNotification, MessageMcpRequest,
-    MessageMcpResponse,
+    McpRequestId, McpServer, McpServerAcpId, MessageMcpNotification, MessageMcpRequest, MessageMcpResponse,
 };
 use agent_client_protocol::{
     Client, ConnectionTo, Dispatch, DynamicHandlerGuard, Error, HandleDispatchFrom, Handled, RequestCancellationHandle,
@@ -17,37 +16,27 @@ use std::collections::HashMap;
 use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
-pub(crate) type AttachedClient = watch::Receiver<Option<ClientLink>>;
+pub(crate) type ServerIds = HashMap<String, McpServerAcpId>;
 
-#[derive(Clone)]
-pub(crate) struct ClientLink {
+pub(crate) fn server_ids(servers: &[McpServer]) -> ServerIds {
+    servers
+        .iter()
+        .filter_map(|server| match server {
+            McpServer::Acp(server) => Some((server.name.clone(), server.server_id.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+pub(crate) fn client_mcp_transport(
     cx: ConnectionTo<Client>,
-    servers: HashMap<String, McpServerAcpId>,
-}
-
-impl ClientLink {
-    pub(crate) fn new(cx: ConnectionTo<Client>, servers: &[McpServer]) -> Self {
-        let servers = servers
-            .iter()
-            .filter_map(|server| match server {
-                McpServer::Acp(server) => Some((server.name.clone(), server.server_id.clone())),
-                _ => None,
-            })
-            .collect();
-        Self { cx, servers }
-    }
-
-    pub(crate) fn cx(&self) -> &ConnectionTo<Client> {
-        &self.cx
-    }
-
-    pub(crate) fn hosts(&self, server: &McpServerAcp) -> bool {
-        self.servers.get(&server.name) == Some(&server.server_id)
-    }
-}
-
-pub(crate) fn client_mcp_transport(client: AttachedClient, name: String) -> Transport {
-    Transport::custom(move || AcpTransport::open(client.borrow().as_ref()?, &name))
+    servers: watch::Receiver<ServerIds>,
+    name: String,
+) -> Transport {
+    Transport::custom(move || {
+        let server = servers.borrow().get(&name)?.clone();
+        AcpTransport::open(&cx, server, &name)
+    })
 }
 
 struct AcpTransport {
@@ -66,25 +55,15 @@ enum Inbound {
 }
 
 impl AcpTransport {
-    fn open(client: &ClientLink, name: &str) -> Option<Self> {
-        let server = client.servers.get(name)?.clone();
+    fn open(cx: &ConnectionTo<Client>, server: McpServerAcpId, name: &str) -> Option<Self> {
         let ids = WireIds(Uuid::new_v4());
         let (inbox, incoming) = mpsc::unbounded_channel();
         let notifications = Notifications { server: server.clone(), ids, inbox: inbox.clone() };
-        let guard = client
-            .cx
+        let guard = cx
             .add_dynamic_handler(notifications)
             .inspect_err(|error| tracing::warn!(?error, server = name, "Client MCP server is unreachable"))
             .ok()?;
-        Some(Self {
-            cx: client.cx.clone(),
-            server,
-            ids,
-            in_flight: HashMap::new(),
-            inbox,
-            incoming,
-            _notifications: guard,
-        })
+        Some(Self { cx: cx.clone(), server, ids, in_flight: HashMap::new(), inbox, incoming, _notifications: guard })
     }
 
     fn request(

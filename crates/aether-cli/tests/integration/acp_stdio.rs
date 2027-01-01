@@ -10,6 +10,29 @@ use std::process::Stdio;
 const SETTINGS: &str = r#"{"credentialsStore":{"type":"memory"},"agents":[]}"#;
 
 #[test]
+fn invalid_acp_selections_are_rejected_at_startup() -> TestResult {
+    let model = "anthropic:claude-opus-4-6";
+    let options = r#"{"model":"anthropic:claude-opus-4-6","reasoningEffort":"xhigh"}"#;
+    for args in [
+        &["--agent", "planner", "--model", model][..],
+        &["--agent", "planner", "--reasoning-effort", "high"],
+        &["--reasoning-effort", "high"],
+        &["--options-json", "{}", "--model", model],
+        &["--model", model, "--reasoning-effort", "xhigh"],
+        &["--options-json", options],
+        &["--options-json", r#"{"reasoningEffort":"high"}"#],
+    ] {
+        let output = AcpProcess::builder().into_command().args(args).stderr(Stdio::piped()).output()?;
+        let message = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && !message.is_empty(), "{args:?}: {message}");
+        if !args.contains(&"--options-json") {
+            assert!(!message.contains("options-json") && !message.contains("reasoningEffort"), "{message}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn socket_backed_stdio_serves_acp() -> TestResult {
     let log_dir = tempfile::tempdir()?;
     let (mut child_stdout_reader, child_stdout) = UnixStream::pair()?;
@@ -44,15 +67,34 @@ fn pipe_backed_stdio_serves_acp() -> TestResult {
 }
 
 #[test]
-fn options_json_with_trace_context_serves_acp() -> TestResult {
-    let log_dir = tempfile::tempdir()?;
-    let options = format!(
-        r#"{{"logDir":{},"settings":{{"credentialsStore":{{"type":"memory"}},"agents":[]}},"traceContext":{{"traceparent":"00-00112233445566778899aabbccddeeff-0123456789abcdef-01","tracestate":"vendor=value"}}}}"#,
-        serde_json::to_string(log_dir.path())?
-    );
-    let mut agent = AcpProcess::builder().arg("--options-json").arg(options).spawn()?;
-
-    assert_initialize_response(&json!({ "id": 1, "result": agent.initialize()? }));
+fn explicit_flags_and_options_json_select_the_same_model_and_effort() -> TestResult {
+    let home = tempfile::tempdir()?;
+    let model = "bedrock:us.openai.gpt-6-luna";
+    let options = json!({
+        "logDir": home.path(), "settings": serde_json::from_str::<Value>(SETTINGS)?,
+        "providers": {"bedrock": {"idleTimeoutSecs": 90}},
+        "model": model, "reasoningEffort": "high",
+        "traceContext": {"traceparent":"00-00112233445566778899aabbccddeeff-0123456789abcdef-01", "tracestate":"vendor=value"}
+    });
+    for builder in [
+        AcpProcess::builder().arg("--options-json").arg(options.to_string()),
+        acp_builder(home.path())
+            .arg("--model")
+            .arg(model)
+            .arg("--reasoning-effort")
+            .arg("high")
+            .arg("--provider")
+            .arg("bedrock.idle-timeout-secs=90"),
+    ] {
+        let mut agent = builder.env("AETHER_HOME", home.path()).env("AWS_REGION", "us-west-2").spawn()?;
+        assert_initialize_response(&json!({ "id": 1, "result": agent.initialize()? }));
+        let session = agent.request("session/new", &json!({"cwd": home.path()}))?;
+        let options = session["configOptions"].as_array().unwrap();
+        for (key, value) in [("model", model), ("reasoning_effort", "high")] {
+            let option = options.iter().find(|opt| opt["configId"] == key).unwrap();
+            assert_eq!(option["currentValue"], value);
+        }
+    }
     Ok(())
 }
 

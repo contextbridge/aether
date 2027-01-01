@@ -40,7 +40,7 @@ Aether takes a different approach. Agents begin as blank slates with _no_ system
 - **Your Tools**: Aether agents get tools _exclusively_ via [MCP](https://modelcontextprotocol.io/) servers. Extend capabilities using _any_ language you like. Local and remote servers are supported (including OAuth). And Aether ships with 1st-party MCPs for file system operations, lsp integration, sub-agents, skills and more. Connect as many MCPs as you'd like without blowing out your context window as progressive discovery is built into the harness.
 - **Your Model**: Anthropic, OpenAI, OpenRouter, DeepSeek, Fireworks AI, Gemini, Microsoft Foundry, Moonshot, ZAI, Llama.cpp, and Ollama are [supported out of the box](https://aether-agent.io/aether/configuration/llm-providers/). Bring your own provider via the `StreamingModelProvider` trait, or [alloy models together](https://aether-agent.io/aether/configuration/llm-providers/#alloying) to combine their strengths.
 - **Your Interface**: 
-  - **TUI**: Aether's TUI supports syntax highlighting, PR-style comments on git diffs to give feedback to your agent, custom themes and more.
+  - **TUI**: Aether's TUI supports syntax highlighting, custom themes, file attachments, and session resume.
   - **IDE/Editor**: Aether is an [ACP v2](https://agentclientprotocol.com/protocol/v2/migration) agent. Editor clients must support the draft v2 protocol; v1-only clients are not compatible.
   - **Headless**: Aether can be run as a headless agent that streams structured JSON logs.
   - **Rust library**: Aether can also be used as a Rust library to build agentic applications.
@@ -102,20 +102,6 @@ Aether takes a different approach. Agents begin as blank slates with _no_ system
      ```bash
      aether headless "Refactor auth module"
      ```
-
-Run the agent remotely while keeping the terminal UI local:
-
-```bash
-# Agent machine (loopback listener):
-aether server --cwd /workspace/project --agent Build
-
-# Client machine, with an SSH tunnel running:
-ssh -N -L 8765:127.0.0.1:8765 user@agent-machine
-# In another local terminal:
-aether client
-```
-
-Exit and run `aether client` again to reattach; accepted work continues on the server. See [remote usage and deployment boundaries](https://aether-agent.io/aether/running/remote/). The raw server is unauthenticated—use a tunnel, private network, or authenticating TLS proxy.
 
 ## Using Aether as a library
 
@@ -181,9 +167,8 @@ Use `aether-agent-core` as a Rust library to build your own agent in ~25 lines. 
 |---------|-------------|
 | [`aether-agent-core`](crates/aether-core) | Core agent library — LLM + prompt + tools in a loop ([docs](https://docs.rs/aether-agent-core)) |
 | [`llm`](crates/llm) | Multi-provider LLM abstraction ([docs](https://docs.rs/aether-llm)) |
-| [`foxfire-tui`](https://github.com/jcarver989/foxfire/tree/main/crates/foxfire-tui) | Terminal UI for AI agents, built on ACP ([docs](https://aether-agent.io/aether/terminal/overview/)) |
 | [`aether-agent-cli`](crates/aether-cli) | Headless CLI and ACP server for editor integration ([docs](https://aether-agent.io/aether/running/headless/)) |
-| [`mcp-servers`](crates/mcp-servers) | Pre-built MCP tool servers (coding, skills, tasks, sub-agents, review) ([docs](https://aether-agent.io/aether/built-in-servers/coding/)) |
+| [`mcp-servers`](crates/mcp-servers) | Pre-built MCP tool servers (coding, skills, tasks, sub-agents) ([docs](https://aether-agent.io/aether/built-in-servers/coding/)) |
 | [`aether-evals`](crates/aether-evals) | Automated testing (evals) for LLM agents ([docs](https://docs.rs/aether-evals)) |
 | [`aether-project`](crates/aether-project) | Project configuration and agent catalog from `.aether/settings.json` |
 

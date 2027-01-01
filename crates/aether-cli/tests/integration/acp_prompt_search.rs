@@ -4,8 +4,7 @@ use foxfire_acp::aether::{PromptSearchParams, PromptSearchResponse};
 #[tokio::test(flavor = "current_thread")]
 async fn prompt_search_request_finds_user_prompt_history() {
     AcpTestHarness::run(|harness| async move {
-        harness.append_stored_session("s1", "2026-05-01T00:00:00Z");
-        harness.append_stored_prompt("s1", "hello world");
+        harness.transcript("s1").prompt("hello world").save();
 
         let response = search(&harness, "hello").await;
 
@@ -22,18 +21,15 @@ async fn prompt_search_request_finds_user_prompt_history() {
 #[tokio::test(flavor = "current_thread")]
 async fn prompt_search_request_searches_user_text_only() {
     AcpTestHarness::run(|harness| async move {
-        harness.append_stored_session("agent", "2026-05-01T00:00:00Z");
-        harness.append_stored_agent_text("agent", "hello from agent");
-        harness.append_stored_session("media", "2026-05-02T00:00:00Z");
-        harness.append_stored_user_blocks(
-            "media",
-            vec![llm::ContentBlock::Image { data: "aW1n".to_string(), mime_type: "image/png".to_string() }],
-        );
-        harness.append_stored_session("multi", "2026-05-03T00:00:00Z");
-        harness.append_stored_user_blocks(
-            "multi",
-            vec![llm::ContentBlock::text("first block"), llm::ContentBlock::text("second block")],
-        );
+        harness.transcript("agent").reply("hello from agent").save();
+        harness
+            .transcript("media")
+            .user(vec![llm::ContentBlock::Image { data: "aW1n".to_string(), mime_type: "image/png".to_string() }])
+            .save();
+        harness
+            .transcript("multi")
+            .user(vec![llm::ContentBlock::text("first block"), llm::ContentBlock::text("second block")])
+            .save();
 
         assert_eq!(search(&harness, "agent").await.results.len(), 0);
         assert_eq!(search(&harness, "aW1n").await.results.len(), 0);
@@ -48,14 +44,10 @@ async fn prompt_search_request_searches_user_text_only() {
 #[tokio::test(flavor = "current_thread")]
 async fn prompt_search_request_uses_literal_smart_case_unicode_matching() {
     AcpTestHarness::run(|harness| async move {
-        harness.append_stored_session("lower", "2026-05-01T00:00:00Z");
-        harness.append_stored_prompt("lower", "hello world");
-        harness.append_stored_session("upper", "2026-05-02T00:00:00Z");
-        harness.append_stored_prompt("upper", "HELLO world");
-        harness.append_stored_session("literal", "2026-05-03T00:00:00Z");
-        harness.append_stored_prompt("literal", "hello.world");
-        harness.append_stored_session("unicode", "2026-05-04T00:00:00Z");
-        harness.append_stored_prompt("unicode", "café hello");
+        harness.transcript("lower").prompt("hello world").save();
+        harness.transcript("upper").prompt("HELLO world").save();
+        harness.transcript("literal").prompt("hello.world").save();
+        harness.transcript("unicode").prompt("café hello").save();
 
         let literal = search(&harness, "hello.world").await;
         assert_eq!(literal.results.len(), 1);
@@ -79,10 +71,11 @@ async fn prompt_search_request_uses_literal_smart_case_unicode_matching() {
 #[tokio::test(flavor = "current_thread")]
 async fn prompt_search_request_limits_results_and_prompt_history() {
     AcpTestHarness::run(|harness| async move {
-        harness.append_stored_session("s1", "2026-06-01T00:00:00Z");
+        let mut transcript = harness.transcript("s1");
         for i in 0..105 {
-            harness.append_stored_prompt("s1", &format!("match #{i}"));
+            transcript = transcript.prompt(&format!("match #{i}"));
         }
+        transcript.save();
 
         let matches = search(&harness, "match").await;
         assert_eq!(matches.results.len(), 20);
@@ -98,8 +91,7 @@ async fn prompt_search_request_limits_results_and_prompt_history() {
 #[tokio::test(flavor = "current_thread")]
 async fn prompt_search_request_with_empty_query_returns_no_results() {
     AcpTestHarness::run(|harness| async move {
-        harness.append_stored_session("s1", "2026-05-01T00:00:00Z");
-        harness.append_stored_prompt("s1", "cached alpha");
+        harness.transcript("s1").prompt("cached alpha").save();
 
         let response = search(&harness, "").await;
         assert_eq!(response.results.len(), 0);

@@ -40,7 +40,11 @@ pub enum EvalHarnessError {
     InvalidEvalModel(#[from] ModelSpecError),
 
     #[error("invalid AETHER_EVAL_REASONING_EFFORT value '{value}': {error}")]
-    InvalidEvalReasoningEffort { value: String, error: String },
+    InvalidEvalReasoningEffort {
+        value: String,
+        #[source]
+        error: llm::UnknownReasoningEffort,
+    },
 
     #[error("settings setup failed: {0}")]
     Settings(#[from] SettingsError),

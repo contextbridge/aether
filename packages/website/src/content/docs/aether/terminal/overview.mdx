@@ -16,12 +16,11 @@ If no agents are configured in your user or project settings, Aether starts onbo
 - **Streaming responses** — See model output as it arrives with markdown and syntax highlighting.
 - **Tool tracking** — Follow running tool calls and sub-agent progress.
 - **Plan visualization** — View task/plan status updates emitted by tools.
-- **Inline diffs** — Review file changes in a two-pane [diff viewer](/aether/terminal/git-diff/).
 - **Slash commands** — Trigger built-in commands and user-invocable MCP prompts with `/name`.
 - **File attachments** — Attach files to prompts with the `@` picker.
-- **Settings overlay** — Configure model, mode, reasoning, theme, and MCP server auth/status.
+- **[Settings overlay](/aether/terminal/settings/)** — Configure model, mode, reasoning, theme, and MCP server auth/status.
 - **Session resume** — Resume previous ACP sessions.
-- **Mouse support** — Click to focus and select, scroll to navigate diffs and lists.
+- **Mouse support** — Click to focus and select, scroll to navigate conversations and lists.
 
 ## UI layout
 
@@ -40,11 +39,11 @@ If no agents are configured in your user or project settings, Aether starts onbo
 └──────────────────────────────────────────┘
 ```
 
-The status line shows the active mode, model, reasoning effort, MCP state, and context usage. Segments are configurable in Foxfire settings — see [Settings & Themes](/aether/terminal/settings/).
+The status line shows the active mode, model, reasoning effort, MCP state, and context usage.
 
 ## Logs
 
-When launched through `aether`, the terminal UI writes Foxfire logs under `/tmp/foxfire-logs` and uses `RUST_LOG` for verbosity.
+Use `RUST_LOG` to adjust log verbosity:
 
 ```bash
 RUST_LOG=debug aether
