@@ -1,15 +1,17 @@
 use aether_core::events::{LlmCallOutcome, MessageEvent, ToolEvent, TurnEvent};
 use std::error::Error;
+use std::sync::Arc;
 use std::time::Duration;
 
 use aether_core::{
-    events::{AgentEvent, Command, ContextEvent, TurnOutcome, UserCommand},
-    testing::{agent_event, content_events, test_agent},
+    events::{AgentEvent, ContextEvent, TurnOutcome},
+    testing::{TestScenario, agent_event, content_events, test_agent},
 };
 use llm::testing::{assistant_message, llm_response};
 use llm::{ChatMessage, ContentBlock, MessageId, StopReason};
 use mcp_utils::testing::{FakeMcpServer, FakeTool, FakeToolResponse};
 use serde_json::json;
+use tokio::sync::Notify;
 
 fn completed_message_ids(events: &[AgentEvent]) -> Vec<MessageId> {
     events
@@ -288,9 +290,23 @@ async fn test_cancellation() -> Result<(), Box<dyn Error>> {
     ];
 
     let llm_responses = [llm_response().text(&chunks).build()];
+    let release = Arc::new(Notify::new());
     let messages = test_agent()
         .llm_responses(&llm_responses)
-        .commands(vec![Command::text("hi"), Command::UserCommand(UserCommand::Cancel)])
+        .pause_turn_after(0, 1, Arc::clone(&release))
+        .scenario(
+            TestScenario::new()
+                .user_text("hi")
+                .wait_for(|event| {
+                    matches!(event, AgentEvent::Message(MessageEvent::Text { chunk, is_complete: false, .. }) if chunk == "This")
+                })
+                .cancel()
+                .wait_for_turn_end()
+                .perform(move || {
+                    // Let the fake provider finish its blocked stream after the agent drops it.
+                    release.notify_one();
+                }),
+        )
         .run()
         .await?;
 
@@ -302,8 +318,8 @@ async fn test_cancellation() -> Result<(), Box<dyn Error>> {
         "Expected the turn to end as cancelled"
     );
 
-    // Due to Agent's merging of N async streams, it's hard to control
-    // exact ordering, so we use a coarse grained aseertion here
+    // The fake LLM pauses after the first chunk, so cancellation must stop
+    // processing before the remaining response is emitted.
     assert!(
         text_chunks_received < chunks.len(),
         "Expected cancellation to stop processing before all {} chunks were sent, but received {}",
