@@ -118,9 +118,8 @@ export default defineConfig({
               label: "Keybindings & Commands",
               slug: "aether/terminal/keybindings",
             },
-            { label: "Git Diff View", slug: "aether/terminal/git-diff" },
             {
-              label: "Settings & Themes",
+              label: "Session Settings",
               slug: "aether/terminal/settings",
             },
             { label: "Sessions", slug: "aether/terminal/sessions" },
@@ -128,7 +127,6 @@ export default defineConfig({
         },
         { label: "IDE (ACP)", slug: "aether/running/editor-integration" },
         { label: "Headless", slug: "aether/running/headless" },
-        { label: "Remote Agent", slug: "aether/running/remote" },
         {
           label: "Libraries",
           items: [
