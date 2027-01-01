@@ -95,6 +95,14 @@ impl RuntimeBuilder {
     }
 
     pub(crate) async fn build(self, messages: Vec<ChatMessage>) -> Result<Runtime, RuntimeError> {
+        self.build_with(messages, std::convert::identity).await
+    }
+
+    pub(crate) async fn build_with(
+        self,
+        messages: Vec<ChatMessage>,
+        configure: impl FnOnce(AgentBuilder) -> AgentBuilder,
+    ) -> Result<Runtime, RuntimeError> {
         let mcp = self.spawn_mcp()?;
         if self.wait_for_mcp {
             mcp.ready().await;
@@ -108,7 +116,7 @@ impl RuntimeBuilder {
         if let Some(last) = &self.usage_seed {
             builder = builder.resume_usage(last);
         }
-        let (agent_tx, agent_rx, agent_handle) = builder.spawn().await?;
+        let (agent_tx, agent_rx, agent_handle) = configure(builder).spawn().await?;
 
         Ok(Runtime { agent_tx, agent_rx, agent_handle, mcp })
     }

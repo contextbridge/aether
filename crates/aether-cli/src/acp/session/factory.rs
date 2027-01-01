@@ -14,13 +14,12 @@ use std::sync::{Arc, OnceLock};
 use tokio::sync::OnceCell;
 use tracing::{error, info};
 
-use super::actor::SessionActorInit;
+use super::actor::{Session, SessionIo};
 use super::agent_key::AgentKey;
 use super::agents::SessionAgents;
 use super::config::SessionConfigState;
-use super::hooks::SessionHooks;
 use super::model::{Modes, parse_available_spec, pick_default_model};
-use super::runtime::{ProductionRuntimeFactory, RuntimeFactory};
+use super::runtime::RuntimeFactory;
 use crate::resolve::{InitialSessionSelection, resolve_agent_from_catalog};
 use crate::settings_args::SettingsSourceArgs;
 use aether_sessions::{SessionStore, SessionStoreError};
@@ -29,10 +28,9 @@ use aether_sessions::{SessionStore, SessionStoreError};
 /// settings, agent catalog, model discovery, and the runtime factory.
 pub(crate) struct SessionFactory {
     config: SessionFactoryConfig,
-    oauth_credential_store: Arc<dyn OAuthCredentialStorage>,
+    pub(in crate::acp) oauth_credential_store: Arc<dyn OAuthCredentialStorage>,
     agent_deps: AgentDeps,
-    session_store: Arc<SessionStore>,
-    available: OnceCell<Arc<[LlmModel]>>,
+    pub(in crate::acp) session_store: Arc<SessionStore>,
     elicitation: OnceLock<ElicitationCapability>,
 }
 
@@ -41,8 +39,8 @@ pub(crate) struct SessionFactoryConfig {
     pub(crate) initial_selection: InitialSessionSelection,
     pub(crate) settings_source: SettingsSourceArgs,
     pub(crate) provider_connections: ProviderConnectionOverrides,
-    pub(crate) runtime_factory: Option<Arc<dyn RuntimeFactory>>,
-    pub(crate) hooks: SessionHooks,
+    pub(crate) runtime_factory: Arc<dyn RuntimeFactory>,
+    pub(crate) available: OnceCell<Arc<[LlmModel]>>,
 }
 
 impl SessionFactory {
@@ -57,7 +55,6 @@ impl SessionFactory {
             agent_deps: AgentDeps::new(Arc::clone(&oauth_credential_store), observer_factory),
             oauth_credential_store,
             session_store,
-            available: OnceCell::new(),
             elicitation: OnceLock::new(),
         }
     }
@@ -67,7 +64,7 @@ impl SessionFactory {
     }
 
     pub(crate) async fn available_models(&self) -> Arc<[LlmModel]> {
-        Arc::clone(self.available.get_or_init(async || get_local_models().await.into()).await)
+        Arc::clone(self.config.available.get_or_init(async || get_local_models().await.into()).await)
     }
 
     pub(crate) fn sub_agents(&self) -> &SubAgentSessions {
@@ -81,13 +78,13 @@ impl SessionFactory {
     pub(crate) async fn prepare_new(
         &self,
         args: NewSessionRequest,
-        cx: Option<&ConnectionTo<Client>>,
-    ) -> Result<SessionActorInit, Error> {
+        cx: &ConnectionTo<Client>,
+    ) -> Result<Session, Error> {
         let cwd = args.cwd.into_inner();
         info!("Creating new session with cwd: {cwd:?}");
         let session_id = uuid::Uuid::new_v4().to_string();
 
-        let mut mode_catalog = self.load_mode_catalog(&cwd).await?;
+        let mode_catalog = self.load_mode_catalog(&cwd).await?;
         let resolved = mode_catalog.start(&self.config.initial_selection)?;
 
         let meta = SessionMeta {
@@ -101,16 +98,7 @@ impl SessionFactory {
             error!("Failed to write session meta: {e}");
         }
 
-        Ok(self.prepare_session(
-            SessionId::new(session_id),
-            cwd,
-            args.mcp_servers,
-            mode_catalog,
-            resolved,
-            Vec::new(),
-            false,
-            cx,
-        ))
+        Ok(self.prepare_session(SessionId::new(session_id), cwd, args.mcp_servers, resolved, cx))
     }
 
     pub(crate) async fn prepare_resume(
@@ -118,7 +106,7 @@ impl SessionFactory {
         args: ResumeSessionRequest,
         cx: &ConnectionTo<Client>,
         replay: bool,
-    ) -> Result<SessionActorInit, Error> {
+    ) -> Result<Session, Error> {
         let ResumeSessionRequest { session_id, cwd, mcp_servers, .. } = args;
         let cwd = cwd.into_inner();
         let session_id_string = session_id.0.to_string();
@@ -135,13 +123,14 @@ impl SessionFactory {
             }
         })?;
 
-        let mut mode_catalog = self.load_mode_catalog(&cwd).await?;
+        let mode_catalog = self.load_mode_catalog(&cwd).await?;
         let selection = match last_agent_from_events(meta.selected_mode, &events) {
             Some(name) => InitialSessionSelection::Agent(name),
             None => InitialSessionSelection::Model { model: meta.model, reasoning_effort: None },
         };
         let mut resolved = mode_catalog.resolve(&selection)?;
         let config = &mut resolved.config;
+        let mode_catalog = &resolved.catalog;
         let providers = config.providers(mode_catalog.specs.catalog());
         if let Some(SessionEvent::Control(SessionControlEvent::ModelSelected { model, reasoning_effort })) =
             events.iter().rfind(|event| matches!(event, SessionEvent::Control(_)))
@@ -149,7 +138,7 @@ impl SessionFactory {
         {
             tracing::warn!(%model, %error, "Cannot restore saved model; using the session default");
         }
-        Ok(self.prepare_session(session_id, cwd, mcp_servers, mode_catalog, resolved, events, replay, Some(cx)))
+        Ok(Session { transcript: events, replay, ..self.prepare_session(session_id, cwd, mcp_servers, resolved, cx) })
     }
 
     fn session_deps(&self, catalog: &AgentCatalog, session_id: &str) -> AgentDeps {
@@ -160,45 +149,32 @@ impl SessionFactory {
             .with_conversation_id(session_id)
     }
 
-    fn production_runtime_factory(&self, cwd: PathBuf, deps: AgentDeps) -> Arc<dyn RuntimeFactory> {
-        Arc::new(ProductionRuntimeFactory::new(cwd, deps, self.elicitation.get().cloned().unwrap_or_default()))
-    }
-
-    #[allow(clippy::too_many_arguments)]
     fn prepare_session(
         &self,
         session_id: SessionId,
         cwd: PathBuf,
         mcp_servers: Vec<acp::McpServer>,
-        mode_catalog: SessionModeCatalog,
         resolved: ResolvedSession,
-        transcript: Vec<SessionEvent>,
-        replay: bool,
-        cx: Option<&ConnectionTo<Client>>,
-    ) -> SessionActorInit {
+        cx: &ConnectionTo<Client>,
+    ) -> Session {
+        let mode_catalog = resolved.catalog;
         let agent_deps = self.session_deps(mode_catalog.specs.catalog(), session_id.0.as_ref());
-        let runtime_factory = self
-            .config
-            .runtime_factory
-            .clone()
-            .unwrap_or_else(|| self.production_runtime_factory(cwd.clone(), agent_deps.clone()));
-        SessionActorInit {
-            session_id,
+        Session {
+            io: SessionIo::new(cx.clone(), session_id),
             cwd,
             mcp_servers,
-            connection: cx.cloned(),
+            elicitation: self.elicitation.get().cloned().unwrap_or_default(),
             repository: self.session_store.clone(),
             oauth_credential_store: Arc::clone(&self.oauth_credential_store),
             agent_deps,
             active_agent: resolved.active_agent,
             specs: mode_catalog.specs,
-            runtime_factory,
-            transcript,
-            replay,
+            runtime_factory: self.config.runtime_factory.clone(),
+            transcript: Vec::new(),
+            replay: false,
             modes: mode_catalog.modes,
             available: mode_catalog.available,
             config: resolved.config,
-            hooks: self.config.hooks.clone(),
         }
     }
 
@@ -235,27 +211,29 @@ struct SessionModeCatalog {
 }
 
 struct ResolvedSession {
+    catalog: SessionModeCatalog,
     active_agent: AgentKey,
     config: SessionConfigState,
 }
 
 impl SessionModeCatalog {
-    fn start(&mut self, selection: &InitialSessionSelection) -> Result<ResolvedSession, Error> {
+    fn start(self, selection: &InitialSessionSelection) -> Result<ResolvedSession, Error> {
         let catalog = self.specs.catalog();
         if matches!(selection, InitialSessionSelection::Default) && catalog.default_agent().is_none() {
             let model = pick_default_model(&self.available, catalog.provider_connections()).ok_or_else(|| {
                 Error::invalid_params().data("No models available. Check credentials and provider model lists.")
             })?;
-            return self.resolve(&InitialSessionSelection::Model { model: model.to_string(), reasoning_effort: None });
+            let model = model.to_string();
+            return self.resolve(&InitialSessionSelection::Model { model, reasoning_effort: None });
         }
         let resolved = self.resolve(selection)?;
-        if parse_available_spec(&self.available, &resolved.config.active_model).is_none() {
+        if parse_available_spec(&resolved.catalog.available, &resolved.config.active_model).is_none() {
             return Err(Error::invalid_params().data(format!("Unavailable model `{}`", resolved.config.active_model)));
         }
         Ok(resolved)
     }
 
-    fn resolve(&mut self, selection: &InitialSessionSelection) -> Result<ResolvedSession, Error> {
+    fn resolve(mut self, selection: &InitialSessionSelection) -> Result<ResolvedSession, Error> {
         let spec = resolve_agent_from_catalog(self.specs.catalog(), selection)
             .map_err(|error| Error::invalid_params().data(error.to_string()))?;
         let active_agent = if spec.name == "__default__" {
@@ -270,6 +248,6 @@ impl SessionModeCatalog {
         if active_agent == AgentKey::Default {
             self.specs.set_default(spec);
         }
-        Ok(ResolvedSession { active_agent, config })
+        Ok(ResolvedSession { catalog: self, active_agent, config })
     }
 }
