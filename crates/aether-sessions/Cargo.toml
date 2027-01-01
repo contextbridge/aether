@@ -19,7 +19,7 @@ testing = ["dep:tempfile"]
 
 [dependencies]
 agent-client-protocol = { workspace = true }
-foxfire-acp = { workspace = true, default-features = false, features = ["protocol"] }
+foxfire-acp = { workspace = true, features = ["protocol"] }
 aether-core = { package = "aether-agent-core", path = "../aether-core", version = "0.10.20" }
 llm = { package = "aether-llm", path = "../llm", version = "0.10.17" }
 chrono = { workspace = true, optional = true }

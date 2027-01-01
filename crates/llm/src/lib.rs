@@ -35,7 +35,7 @@ pub use provider_connection::{
     ProviderAuthMode, ProviderConnectionConfig, ProviderConnectionOverride, ProviderConnectionOverrides,
     ResponsesTransport,
 };
-pub use reasoning::{ReasoningDisabledSupport, ReasoningEffort};
+pub use reasoning::{ReasoningDisabledSupport, ReasoningEffort, UnknownReasoningEffort};
 pub use tools::*;
 pub use usage::{
     ContextUsage, LlmCallPurpose, ModelIdentity, ModelPricing, SessionUsageEvent, SessionUsageTotals, TokenUsage,

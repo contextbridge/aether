@@ -69,7 +69,7 @@ schemars = { workspace = true }
 clap = { workspace = true, features = ["env"] }
 thiserror = { workspace = true }
 mcp_utils = { package = "aether-mcp-utils", path = "../mcp-utils", default-features = false, version = "0.8.6" }
-foxfire-acp = { workspace = true, default-features = false }
+foxfire-acp.workspace = true
 utils = { package = "aether-utils", path = "../utils", version = "0.4.1" }
 clankerdiff-lspd = { workspace = true, features = ["daemon"], optional = true }
 futures = { workspace = true, optional = true }

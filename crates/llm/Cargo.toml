@@ -63,7 +63,7 @@ serde_json = { workspace = true }
 
 tracing = { workspace = true }
 
-foxfire-acp = { workspace = true, default-features = false }
+foxfire-acp.workspace = true
 utils = { package = "aether-utils", path = "../utils", version = "0.4.1" }
 
 # Codex deps

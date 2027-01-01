@@ -46,16 +46,13 @@ mcp_utils = { package = "aether-mcp-utils", path = "../mcp-utils", version = "0.
 mcp-servers = { package = "aether-mcp-servers", path = "../mcp-servers", features = ["subagents"], version = "0.9.20" }
 foxfire-tui = { workspace = true }
 ratatui = { workspace = true }
-foxfire-acp = { workspace = true, features = ["websocket"] }
+foxfire-acp = { workspace = true, features = ["protocol"] }
 rmcp = { workspace = true, features = ["elicitation"] }
 agent-client-protocol = { workspace = true, features = ["stdio"] }
 clankerdiff-core = { workspace = true }
-clankerdiff-protocol = { workspace = true }
-clankerdiff-server = { workspace = true }
 clankerdiff-lspd = { workspace = true, features = ["daemon"] }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "sync", "io-util", "net", "fs", "time", "signal", "process"] }
-tokio-tungstenite = { workspace = true }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "sync", "io-util", "fs", "time"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 tokio-util = { workspace = true, features = ["compat"] }
 serde = { workspace = true }
@@ -81,4 +78,3 @@ aether-agent-cli = { path = ".", features = ["testing"] }
 agent-client-protocol-rmcp = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 foxfire-acp = { workspace = true, features = ["testing"] }
-foxfire-core = { workspace = true }
