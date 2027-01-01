@@ -47,6 +47,10 @@ impl FakeAuthServer {
         self.transport_with(HttpAuth::OAuth(client_metadata()))
     }
 
+    pub fn issuer(&self) -> String {
+        self.http.issuer()
+    }
+
     pub fn transport_with(&self, auth: HttpAuth) -> Transport {
         self.http.transport(HeaderMap::new(), auth)
     }

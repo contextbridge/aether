@@ -46,6 +46,10 @@ impl FakeHttpServer {
         Transport::Http { url: self.url.clone(), headers, auth }
     }
 
+    pub(super) fn issuer(&self) -> String {
+        reqwest::Url::parse(&self.url).expect("a valid fake HTTP server URL").origin().ascii_serialization()
+    }
+
     /// Every request received so far, including rejected ones.
     pub fn requests(&self) -> Vec<RecordedRequest> {
         self.requests.borrow().clone()
