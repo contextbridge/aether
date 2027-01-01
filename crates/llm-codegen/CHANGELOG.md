@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.4.0](https://github.com/contextbridge/aether/compare/aether-llm-codegen-v0.3.9...aether-llm-codegen-v0.4.0) - 2027-01-01
+
+### Other
+
+- *(acp)* [**breaking**] simplify session handling and remove remote hosting ([#815](https://github.com/contextbridge/aether/pull/815))
+
 ## [0.3.9](https://github.com/contextbridge/aether/compare/aether-llm-codegen-v0.3.8...aether-llm-codegen-v0.3.9) - 2026-12-21
 
 ### Added

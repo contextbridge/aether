@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.11.0](https://github.com/contextbridge/aether/compare/aether-agent-core-v0.10.20...aether-agent-core-v0.11.0) - 2027-01-01
+
+### Other
+
+- *(acp)* [**breaking**] simplify session handling and remove remote hosting ([#815](https://github.com/contextbridge/aether/pull/815))
+
 ## [0.10.20](https://github.com/contextbridge/aether/compare/aether-agent-core-v0.10.19...aether-agent-core-v0.10.20) - 2026-12-22
 
 ### Other
