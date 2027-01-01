@@ -14,10 +14,6 @@ pub enum OutputFormat {
     Json,
 }
 
-pub(crate) fn print_message(format: OutputFormat, message: &AgentEvent) -> io::Result<()> {
-    write_message(format, message, &mut io::stdout(), &mut io::stderr())
-}
-
 pub(crate) fn write_message(
     format: OutputFormat,
     message: &AgentEvent,

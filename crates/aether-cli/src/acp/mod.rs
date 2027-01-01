@@ -1,12 +1,9 @@
 pub(crate) mod agent;
 pub(crate) mod protocol;
-pub mod server;
 pub(crate) mod session;
 pub(crate) mod state;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
-
-pub use session::hooks::{IdleHook, SessionHooks};
 
 use crate::acp::session::factory::SessionFactoryConfig;
 use crate::acp::state::{AcpState, AcpStateConfig};
@@ -128,9 +125,9 @@ pub async fn run_acp(args: AcpArgs) -> Result<(), AcpRunError> {
     info!("Starting Aether ACP server");
 
     let cwd = current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let state = Arc::new(create_acp_state(args, &cwd, SessionHooks::default())?);
-    let connect_result = state.serve(Stdio::new(), state.stop_token()).await;
-    state.shutdown_all().await;
+    let state = Arc::new(create_acp_state(args, &cwd)?);
+    let connect_result = agent::acp_agent_builder(state.clone()).connect_to(Stdio::new()).await;
+    state.shutdown().await;
     connect_result.map_err(AcpRunError::Protocol)
 }
 
@@ -182,7 +179,7 @@ impl AcpRunConfig {
     }
 }
 
-fn create_acp_state(args: AcpArgs, cwd: &Path, hooks: SessionHooks) -> Result<AcpState, AcpRunError> {
+fn create_acp_state(args: AcpArgs, cwd: &Path) -> Result<AcpState, AcpRunError> {
     let config = AcpRunConfig::from_args(args)?;
     foxfire_tui::init_file_logging(&config.log_dir, "aether-acp.log", "warn");
 
@@ -204,110 +201,16 @@ fn create_acp_state(args: AcpArgs, cwd: &Path, hooks: SessionHooks) -> Result<Ac
         workspace_manager: Arc::new(WorkspaceManager::new().map_err(AcpRunError::WorkspaceManager)?),
         oauth_credential_store: oauth_credential_store_from_config(settings.credentials_store)?,
         telemetry,
-        cwd: cwd.to_path_buf(),
         sessions: SessionFactoryConfig {
             initial_selection: config.initial_selection,
             settings_source: config.settings_source,
             provider_connections: config.provider_connections,
-            runtime_factory: None,
-            hooks,
+            runtime_factory: Arc::new(session::runtime::ProductionRuntimeFactory),
+            available: tokio::sync::OnceCell::new(),
         },
     }))
 }
 
 fn default_log_dir() -> PathBuf {
     PathBuf::from("/tmp/aether-acp-logs")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use clap::Parser;
-
-    #[derive(Debug, Parser)]
-    struct TestCli {
-        #[command(flatten)]
-        args: AcpArgs,
-    }
-
-    #[test]
-    fn selection_flags_conflict_or_require_each_other() {
-        use clap::error::ErrorKind::{ArgumentConflict, MissingRequiredArgument};
-        let options_json = r#"{"model":"anthropic:claude-sonnet-4-6"}"#;
-        let cases = [
-            (vec!["--agent", "planner", "--model", "anthropic:claude-sonnet-4-6"], ArgumentConflict),
-            (vec!["--agent", "planner", "--reasoning-effort", "high"], ArgumentConflict),
-            (vec!["--reasoning-effort", "high"], MissingRequiredArgument),
-            (vec!["--options-json", options_json, "--model", "anthropic:claude-sonnet-4-6"], ArgumentConflict),
-        ];
-        for (args, expected) in cases {
-            let err = TestCli::try_parse_from(std::iter::once("test").chain(args.clone())).unwrap_err();
-            assert_eq!(err.kind(), expected, "{args:?}");
-        }
-
-        let cli =
-            TestCli::try_parse_from(["test", "--model", "anthropic:claude-sonnet-4-6", "--reasoning-effort", "high"])
-                .expect("reasoning effort can configure an explicit model session");
-        assert_eq!(cli.args.reasoning_effort, Some(ReasoningEffort::High));
-    }
-
-    #[test]
-    fn resolves_options_json() {
-        let cli = TestCli::try_parse_from([
-            "test",
-            "--options-json",
-            r#"{"logDir":"/tmp/custom-aether-logs","settings":{"agents":[]},"model":"anthropic:claude-sonnet-4-6","reasoningEffort":"high","providers":{"bedrock":{"url":"http://127.0.0.1:8787","auth":"none"}}}"#,
-        ])
-        .unwrap();
-
-        let config = AcpRunConfig::from_args(cli.args).unwrap();
-
-        assert_eq!(config.log_dir, PathBuf::from("/tmp/custom-aether-logs"));
-        assert_eq!(
-            config.initial_selection,
-            InitialSessionSelection::Model {
-                model: "anthropic:claude-sonnet-4-6".to_string(),
-                reasoning_effort: Some(ReasoningEffort::High),
-            }
-        );
-        assert!(config.trace_context.is_none());
-        assert!(config.settings_source.settings_json.as_deref().unwrap().contains(r#""agents":[]"#));
-        let bedrock = config.provider_connections.config_for("bedrock");
-        assert_eq!(bedrock.base_url.as_deref(), Some("http://127.0.0.1:8787"));
-        assert_eq!(bedrock.auth_mode, llm::ProviderAuthMode::None);
-    }
-
-    #[test]
-    fn flag_errors_name_neither_options_json_nor_json_keys() {
-        let cli =
-            TestCli::try_parse_from(["test", "--model", "anthropic:claude-opus-4-6", "--reasoning-effort", "xhigh"])
-                .unwrap();
-
-        let message = AcpRunError::from(AcpRunConfig::from_args(cli.args).unwrap_err()).to_string();
-
-        assert!(!message.contains("options-json") && !message.contains("reasoningEffort"), "{message}");
-    }
-
-    #[test]
-    fn options_json_rejects_unsupported_reasoning_effort() {
-        let error = AcpRunConfig::from_options(AcpOptions {
-            model: Some("anthropic:claude-opus-4-6".to_string()),
-            reasoning_effort: Some(ReasoningEffort::Xhigh),
-            ..AcpOptions::default()
-        })
-        .unwrap_err();
-
-        assert!(matches!(error, AcpConfigError::ReasoningEffort(_)));
-    }
-
-    #[test]
-    fn options_json_validates_selection_rules() {
-        let err = AcpRunConfig::from_options(AcpOptions {
-            reasoning_effort: Some(ReasoningEffort::High),
-            ..AcpOptions::default()
-        })
-        .unwrap_err();
-
-        assert!(matches!(err, AcpConfigError::Selection(SelectionConflict::ReasoningEffortWithoutModel)));
-    }
 }

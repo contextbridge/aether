@@ -12,7 +12,6 @@ pub mod testing;
 
 use registry::{RegistryError, WorkspaceRegistry};
 use utils::git::GitError;
-pub(crate) use utils::git::current_ref;
 
 /// Manages the workspaces of a repository: listing the known clones and
 /// moving uncommitted changes between them.
