@@ -209,8 +209,8 @@ importers:
   packages/aether-sdk:
     dependencies:
       '@aether-agent/cli':
-        specifier: ^0.10.22
-        version: 0.10.22
+        specifier: ^0.11.0
+        version: 0.11.0
       '@agentclientprotocol/sdk':
         specifier: ^2.4.0
         version: 2.4.0(zod@4.6.7)
@@ -324,8 +324,8 @@ importers:
 
 packages:
 
-  '@aether-agent/cli@0.10.22':
-    resolution: {integrity: sha512-hHmYLMCkdi0CFx/AUNQA6tfdiKz4lj7IgFYbdNnrTyS3RTNSlMjEfJQG12kmGvc9HhU8YMqXlb41TXiUaj/Grw==}
+  '@aether-agent/cli@0.11.0':
+    resolution: {integrity: sha512-TUjYa3iObxvYtu9GMuTCu/HHT/ttr1H32wPWyEwC6hKOXfyk+WD8Z3v5QzRHmkoYIamHFG6+cHtYok3S7qcU1Q==}
     engines: {node: '>=14.18', npm: '>=6'}
     hasBin: true
 
@@ -4625,7 +4625,7 @@ packages:
 
 snapshots:
 
-  '@aether-agent/cli@0.10.22':
+  '@aether-agent/cli@0.11.0':
     dependencies:
       detect-libc: 2.1.2
 
