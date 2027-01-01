@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.25](https://github.com/contextbridge/aether/compare/aether-schemas-v0.3.24...aether-schemas-v0.3.25) - 2027-01-01
+
+### Other
+
+- update Cargo.lock dependencies
+
 ## [0.3.24](https://github.com/contextbridge/aether/compare/aether-schemas-v0.3.23...aether-schemas-v0.3.24) - 2026-12-22
 
 ### Other

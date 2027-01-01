@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0](https://github.com/contextbridge/aether/compare/aether-sessions-v0.4.22...aether-sessions-v0.5.0) - 2027-01-01
+
+### Other
+
+- *(acp)* [**breaking**] simplify session handling and remove remote hosting ([#815](https://github.com/contextbridge/aether/pull/815))
+
 ## [0.4.22](https://github.com/contextbridge/aether/compare/aether-sessions-v0.4.21...aether-sessions-v0.4.22) - 2026-12-22
 
 ### Other

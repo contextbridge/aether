@@ -15,7 +15,7 @@ return_self_not_must_use = "allow"
 pub_underscore_fields = "allow"
 
 [workspace.dependencies]
-aether-sessions = { path = "crates/aether-sessions", version = "0.4.22" }
+aether-sessions = { path = "crates/aether-sessions", version = "0.5.0" }
 foxfire-acp = { version = "0.2.0", default-features = false }
 foxfire-tui = "0.2.0"
 

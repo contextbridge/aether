@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.10.0](https://github.com/contextbridge/aether/compare/aether-mcp-servers-v0.9.20...aether-mcp-servers-v0.10.0) - 2027-01-01
+
+### Other
+
+- *(acp)* [**breaking**] simplify session handling and remove remote hosting ([#815](https://github.com/contextbridge/aether/pull/815))
+
 ## [0.9.20](https://github.com/contextbridge/aether/compare/aether-mcp-servers-v0.9.19...aether-mcp-servers-v0.9.20) - 2026-12-22
 
 ### Other
