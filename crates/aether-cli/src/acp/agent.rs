@@ -6,12 +6,10 @@ use agent_client_protocol::v2::schema::{
     SetSessionConfigOptionRequest, SetSessionTitleRequest,
 };
 use agent_client_protocol::{
-    self as acp, Agent, Client, ConnectionTo, Dispatch, HandleDispatchFrom, Handled, JsonRpcResponse, NullRun,
-    Responder, v2,
+    self as acp, Agent, Client, ConnectionTo, Dispatch, HandleDispatchFrom, Handled, NullRun, Responder, v2,
 };
 use foxfire_acp::aether::{
-    GitDiffClosePayload, GitDiffCommandPayload, McpRequest, PromptSearchParams, SessionPreviewParams,
-    WorkspaceListParams, WorkspaceMoveParams, WorkspaceStatusPayload,
+    McpRequest, PromptSearchParams, SessionPreviewParams, WorkspaceListParams, WorkspaceMoveParams,
 };
 use std::future::Future;
 use std::sync::Arc;
@@ -29,46 +27,47 @@ impl HandleDispatchFrom<Client> for AcpHandlers {
         cx: ConnectionTo<Client>,
     ) -> Result<Handled<Dispatch>, acp::Error> {
         let state = &self.0;
-        let matcher = MatchDispatchFrom::new(message, &cx)
+        let requests = Requests { state, cx: &cx };
+        MatchDispatchFrom::new(message, &cx)
             .if_request(async |req: InitializeRequest, responder| {
-                spawn_response(&cx, state, responder, move |state, _| async move { state.initialize(req).await })
+                requests.spawn(responder, async move |state, _| state.initialize(req).await)
             })
             .await
             .if_request(async |req: LoginAuthRequest, responder| {
-                spawn_response(&cx, state, responder, move |state, cx| async move { state.login(req, &cx).await })
+                requests.spawn(responder, async move |state, cx| state.login(req, &cx).await)
             })
             .await
             .if_request(async |req: NewSessionRequest, responder| {
-                spawn_response(&cx, state, responder, move |state, cx| async move { state.new_session(req, &cx).await })
+                requests.spawn(responder, async move |state, cx| state.new_session(req, &cx).await)
             })
             .await
             .if_request(async |req: ListSessionsRequest, responder| {
-                spawn_response(&cx, state, responder, move |state, _| async move { state.list_sessions(&req) })
+                requests.spawn(responder, async move |state, _| state.list_sessions(&req))
             })
             .await
             .if_request(async |req: SetSessionTitleRequest, responder| {
-                spawn_response(&cx, state, responder, move |state, _| async move { state.set_session_title(&req) })
+                requests.spawn(responder, async move |state, _| state.set_session_title(&req))
             })
             .await
             .if_request(async |_: AuthStatusRequest, responder| {
-                spawn_response(&cx, state, responder, move |state, _| async move { Ok(state.auth_status()) })
+                requests.spawn(responder, async move |state, _| Ok(state.auth_status()))
             })
             .await
             .if_request(async |req: LogoutAuthRequest, responder| {
-                spawn_response(&cx, state, responder, move |state, cx| async move { state.logout(req, &cx).await })
+                requests.spawn(responder, async move |state, cx| state.logout(req, &cx).await)
             })
             .await
             .if_request(async |req: ResumeSessionRequest, responder| {
-                spawn_response(
-                    &cx,
-                    state,
-                    responder,
-                    move |state, cx| async move { state.resume_session(req, &cx).await },
-                )
+                let state = Arc::clone(state);
+                let client = cx.clone();
+                cx.spawn(async move {
+                    state.resume_session(req, &client, responder).await;
+                    Ok(())
+                })
             })
             .await
             .if_request(async |req: CloseSessionRequest, responder| {
-                spawn_response(&cx, state, responder, move |state, _| async move { state.close_session(req).await })
+                requests.spawn(responder, async move |state, _| state.close_session(req).await)
             })
             .await
             .if_request(async |req: PromptRequest, responder| {
@@ -77,7 +76,7 @@ impl HandleDispatchFrom<Client> for AcpHandlers {
             })
             .await
             .if_request(async |req: SetSessionConfigOptionRequest, responder| {
-                let state = state.clone();
+                let state = Arc::clone(state);
                 cx.spawn(async move {
                     state.set_session_config_option(req, responder).await;
                     Ok(())
@@ -88,51 +87,21 @@ impl HandleDispatchFrom<Client> for AcpHandlers {
                 let _ = state.cancel(notification).await;
                 Ok(())
             })
-            .await;
-        self.handle_extensions(matcher, &cx).await
-    }
-
-    fn describe_chain(&self) -> impl std::fmt::Debug {
-        "AcpHandlers"
-    }
-}
-
-impl AcpHandlers {
-    async fn handle_extensions(
-        &self,
-        matcher: MatchDispatchFrom<Client>,
-        cx: &ConnectionTo<Client>,
-    ) -> Result<Handled<Dispatch>, acp::Error> {
-        let state = &self.0;
-        matcher
+            .await
             .if_request(async |req: PromptSearchParams, responder| {
-                spawn_response(cx, state, responder, move |state, _| async move { state.search_prompts(&req) })
+                requests.spawn(responder, async move |state, _| state.search_prompts(&req))
             })
             .await
             .if_request(async |req: SessionPreviewParams, responder| {
-                spawn_response(cx, state, responder, move |state, _| async move { state.session_preview(&req) })
+                requests.spawn(responder, async move |state, _| state.session_preview(&req))
             })
             .await
             .if_request(async |req: WorkspaceListParams, responder| {
-                spawn_response(cx, state, responder, move |state, _| async move { state.workspace_list(&req).await })
+                requests.spawn(responder, async move |state, _| state.workspace_list(&req).await)
             })
             .await
             .if_request(async |req: WorkspaceMoveParams, responder| {
-                spawn_response(cx, state, responder, move |state, _| async move { state.workspace_move(&req).await })
-            })
-            .await
-            .if_request(async |req: WorkspaceStatusPayload, responder| {
-                spawn_response(cx, state, responder, move |state, _| async move { state.workspace_status(&req).await })
-            })
-            .await
-            .if_notification(async |params: GitDiffCommandPayload| {
-                state.git_diff(params).await;
-                Ok(())
-            })
-            .await
-            .if_notification(async |params: GitDiffClosePayload| {
-                state.git_diff_close(&params).await;
-                Ok(())
+                requests.spawn(responder, async move |state, _| state.workspace_move(&req).await)
             })
             .await
             .if_notification(async |notification: McpRequest| {
@@ -142,24 +111,29 @@ impl AcpHandlers {
             .await
             .done()
     }
+
+    fn describe_chain(&self) -> impl std::fmt::Debug {
+        "AcpHandlers"
+    }
 }
 
-fn spawn_response<T, F, U>(
-    cx: &ConnectionTo<Client>,
-    state: &Arc<AcpState>,
-    responder: Responder<T>,
-    handler: F,
-) -> Result<(), acp::Error>
-where
-    T: JsonRpcResponse + Send + 'static,
-    F: FnOnce(Arc<AcpState>, ConnectionTo<Client>) -> U,
-    U: Future<Output = Result<T, acp::Error>> + Send + 'static,
-{
-    let future = handler(Arc::clone(state), cx.clone());
-    cx.spawn(async move {
-        if let Err(e) = responder.respond_with_result(future.await) {
-            tracing::warn!("failed to send ACP response: {e:?}");
-        }
-        Ok(())
-    })
+struct Requests<'a> {
+    state: &'a Arc<AcpState>,
+    cx: &'a ConnectionTo<Client>,
+}
+
+impl Requests<'_> {
+    fn spawn<T: acp::JsonRpcResponse + Send + 'static, U: Future<Output = Result<T, acp::Error>> + Send + 'static>(
+        &self,
+        responder: Responder<T>,
+        handler: impl FnOnce(Arc<AcpState>, ConnectionTo<Client>) -> U,
+    ) -> Result<(), acp::Error> {
+        let future = handler(self.state.clone(), self.cx.clone());
+        self.cx.spawn(async move {
+            if let Err(error) = responder.respond_with_result(future.await) {
+                tracing::warn!(?error, "failed to send ACP response");
+            }
+            Ok(())
+        })
+    }
 }
