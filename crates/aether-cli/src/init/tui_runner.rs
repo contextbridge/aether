@@ -77,6 +77,7 @@ impl<T: FnMut(Screen) -> io::Result<KeyCode>> Wizard<T> {
         ];
         options.extend([
             ("Codex          Sign in with ChatGPT".into(), Some(Provider::Codex)),
+            ("Grok Build     Sign in with Grok".into(), Some(Provider::GrokBuild)),
             ("AWS Bedrock    Uses default provider chain".into(), Some(Provider::Bedrock)),
             ("Custom         OpenAI or Anthropic-compatible endpoint".into(), None),
         ]);

@@ -143,6 +143,7 @@ pub fn next_steps_message(outcome: &InitOutcome) -> Option<String> {
             let hint = match (credential_hint.as_deref(), provider) {
                 (Some(hint), _) => hint,
                 (_, Provider::Codex) => "Aether will prompt you to sign in with ChatGPT if needed.",
+                (_, Provider::GrokBuild) => "Aether will prompt you to sign in with Grok if needed.",
                 (_, Provider::Bedrock) => {
                     "Bedrock uses your AWS credentials, such as an AWS profile, SSO, or IAM role."
                 }

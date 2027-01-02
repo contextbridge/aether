@@ -214,11 +214,11 @@ fn unsupported_provider_returns_error_without_writing_files() {
 
 #[test]
 fn curated_presets_only_use_supported_models_and_efforts() {
-    use Provider::{Anthropic, Bedrock, Codex, OpenRouter, Openai, ZAi};
+    use Provider::{Anthropic, Bedrock, Codex, GrokBuild, OpenRouter, Openai, XAi, ZAi};
     for &provider in Provider::ALL {
         let dir = tempfile::tempdir().unwrap();
         let result = apply(InitTarget::user(dir.path()), provider, Preset::BatteriesIncluded, &[]);
-        if !matches!(provider, Codex | Openai | Anthropic | Bedrock | ZAi | OpenRouter) {
+        if !matches!(provider, Codex | GrokBuild | XAi | Openai | Anthropic | Bedrock | ZAi | OpenRouter) {
             assert!(result.is_err());
             continue;
         }
@@ -227,6 +227,23 @@ fn curated_presets_only_use_supported_models_and_efforts() {
             let model = agent.model.parse::<LlmModel>().unwrap();
             assert_eq!(model.provider_enum(), provider);
             assert!(agent.reasoning_effort.is_none_or(|e| model.reasoning_levels().contains(&e)));
+        }
+    }
+}
+
+#[test]
+fn grok_providers_initialize_with_distinct_credentials() {
+    for (provider, hint) in [("grok-build", "sign in with Grok"), ("xai", "$XAI_API_KEY")] {
+        for preset in ["minimal", "batteries-included"] {
+            let dir = tempfile::tempdir().unwrap();
+            let output =
+                custom_init(dir.path(), provider, &["--preset", preset]).env_remove("XAI_API_KEY").output().unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            assert!(String::from_utf8_lossy(&output.stdout).contains(hint));
+            let settings = load(&dir.path().join(".aether/settings.json"));
+            for agent in settings.agents {
+                assert_eq!(agent.model, format!("{provider}:grok-4.7"));
+            }
         }
     }
 }
@@ -301,13 +318,15 @@ fn picker_separates_key_presence_from_unchecked_providers_and_cancels() {
         assert!(keys.contains("$OPENAI_API_KEY set") && keys.contains("$ANTHROPIC_API_KEY not set"));
         assert!(other.contains("If you don't want to use an API key"));
         assert!(other.lines().any(|line| line.contains("AWS Bedrock") && line.contains("Uses default provider chain")));
+        assert!(keys.contains("$XAI_API_KEY not set"));
+        assert!(other.contains("Grok") && other.contains("Sign in with Grok"));
         assert!(other.contains("Codex") && other.contains("Custom"));
         assert!(!other.contains('✓') && !other.contains("ready"));
         Ok(KeyCode::Esc)
     });
     let result = wizard.configure(&mut SettingsInitArgs::default(), |key| match key {
         "OPENAI_API_KEY" => true,
-        "ANTHROPIC_API_KEY" | "OPENROUTER_API_KEY" | "ZAI_API_KEY" => false,
+        "ANTHROPIC_API_KEY" | "OPENROUTER_API_KEY" | "ZAI_API_KEY" | "XAI_API_KEY" => false,
         _ => panic!("unexpected credential check: {key}"),
     });
     assert!(matches!(result, Err(InitError::Cancelled)));
