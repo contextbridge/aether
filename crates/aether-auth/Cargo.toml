@@ -27,6 +27,7 @@ sigv4 = ["dep:aws-config", "dep:aws-credential-types", "dep:aws-sigv4"]
 age = { workspace = true }
 async-trait = { workspace = true }
 oauth2 = { workspace = true }
+open = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

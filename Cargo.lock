@@ -128,6 +128,7 @@ dependencies = [
  "dbus-secret-service-keyring-store",
  "keyring-core",
  "oauth2",
+ "open",
  "reqwest",
  "serde",
  "serde_json",
@@ -199,7 +200,6 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "tracing",
  "tracing-subscriber",
- "url",
  "uuid",
 ]
 
