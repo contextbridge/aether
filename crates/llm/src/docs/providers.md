@@ -6,9 +6,9 @@ Each provider implements [`StreamingModelProvider`](crate::StreamingModelProvide
 
 | Module | Provider | Env var | Feature flag |
 |--------|----------|---------|-------------|
-| [`generic`] | Anthropic, `OpenAI`, Xiaomi `MiMo`, `DeepSeek`, Fireworks AI, Microsoft Foundry, Moonshot, ZAI, Google Gemini, `OpenRouter`, Ollama, llama.cpp | varies (none for local) | -- |
+| [`generic`] | Anthropic, `OpenAI`, xAI, Xiaomi `MiMo`, `DeepSeek`, Fireworks AI, Microsoft Foundry, Moonshot, ZAI, Google Gemini, `OpenRouter`, Ollama, llama.cpp | varies (none for local) | -- |
 | [`bedrock`] | AWS Bedrock | AWS credentials | `bedrock` |
-| [`codex`] | `OpenAI` Codex (OAuth) | -- (OAuth) | `codex` |
+| [`generic`] | Codex and Grok Build | OAuth credential store | `codex` or `grok`, or `oauth` for both |
 | `vertex` | Google Vertex AI | `GOOGLE_VERTEX_PROJECT` and Google ADC | `vertex` |
 
 # Vertex AI
@@ -21,7 +21,7 @@ turn. It does not use `GEMINI_API_KEY`, custom endpoint URLs or API key override
 
 # Generic providers
 
-The [`generic`] module provides a shared [`GenericProvider`](generic::GenericProvider) for endpoints that speak the `OpenAI` Chat Completions or Responses wire format, or the Anthropic Messages API. Anthropic, `OpenAI`, Xiaomi `MiMo`, `DeepSeek`, Fireworks AI, Microsoft Foundry, Moonshot, ZAI, Google Gemini, `OpenRouter`, and the local Ollama and llama.cpp servers are pre-configured [`ProviderConfig`](generic::ProviderConfig) constants; a new provider on any of these formats is one more constant. The [`local`] module discovers which models local servers have available.
+The [`generic`] module provides a shared [`GenericProvider`](generic::GenericProvider) for endpoints that speak the `OpenAI` Chat Completions or Responses wire format, or the Anthropic Messages API. Anthropic, `OpenAI`, xAI, Xiaomi `MiMo`, `DeepSeek`, Fireworks AI, Microsoft Foundry, Moonshot, ZAI, Google Gemini, `OpenRouter`, and the local Ollama and llama.cpp servers are pre-configured [`ProviderConfig`](generic::ProviderConfig) constants; a new provider on any of these formats is one more constant. The [`local`] module discovers which models local servers have available.
 
 # Adding a new provider
 

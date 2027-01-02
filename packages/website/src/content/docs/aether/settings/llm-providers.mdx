@@ -93,6 +93,19 @@ Neither protocol reads official provider keys. Use HTTPS for remote servers. Pro
 
 Codex uses OpenAI's Codex OAuth flow through the client. If no Codex credentials are available, Aether asks you to log in when the model is selected.
 
+### xAI (Grok)
+
+Choose the provider that matches how you want to pay. Aether never falls back from a subscription to a metered API key.
+
+| Provider | Example model | Authentication |
+| --- | --- | --- |
+| xAI API | `xai:grok-4.7` | Set `XAI_API_KEY` from the [Grok console](https://console.x.ai/). |
+| Grok Build | `grok-build:grok-4.7` | Sign in with an eligible Grok subscription when prompted. |
+
+For subscription login, approve the request in your browser. On a remote machine, open the displayed URL on another device and enter the code. The shared OAuth client may appear as **Grok Build** on the consent screen.
+
+Both providers stream over HTTP using the Responses API. Aether sets `store: false` and replays encrypted reasoning when continuing with the same model. Model access depends on your account.
+
 ### OpenRouter
 
 |                  |                                  |
