@@ -1,6 +1,6 @@
 [package]
 name = "aether-llm"
-version = "0.11.0"
+version = "0.11.1"
 edition = "2024"
 description = "Multi-provider LLM abstraction layer for the Aether AI agent framework"
 license = "MIT"
@@ -68,11 +68,11 @@ tracing = { workspace = true }
 foxfire-acp.workspace = true
 utils = { package = "aether-utils", path = "../utils", version = "0.4.1" }
 
-aether-auth = { path = "../aether-auth", version = "0.1.23", optional = true }
+aether-auth = { path = "../aether-auth", version = "0.1.24", optional = true }
 oauth2 = { workspace = true, optional = true }
 
 [build-dependencies]
-llm-codegen = { package = "aether-llm-codegen", path = "../llm-codegen", version = "0.4.0" }
+llm-codegen = { package = "aether-llm-codegen", path = "../llm-codegen", version = "0.4.1" }
 
 [dev-dependencies]
 aether-doctest = { path = "../doctest" }
