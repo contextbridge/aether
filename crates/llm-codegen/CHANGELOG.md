@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.4.1](https://github.com/contextbridge/aether/compare/aether-llm-codegen-v0.4.0...aether-llm-codegen-v0.4.1) - 2027-01-02
+
+### Added
+
+- add xAI API key and Grok Build subscription support ([#821](https://github.com/contextbridge/aether/pull/821))
+
 ## [0.4.0](https://github.com/contextbridge/aether/compare/aether-llm-codegen-v0.3.9...aether-llm-codegen-v0.4.0) - 2027-01-01
 
 ### Other

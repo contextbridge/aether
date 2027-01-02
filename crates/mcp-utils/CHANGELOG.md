@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.1](https://github.com/contextbridge/aether/compare/aether-mcp-utils-v0.9.0...aether-mcp-utils-v0.9.1) - 2027-01-02
+
+### Other
+
+- updated the following local packages: aether-auth
+
 ## [0.9.0](https://github.com/contextbridge/aether/compare/aether-mcp-utils-v0.8.6...aether-mcp-utils-v0.9.0) - 2027-01-01
 
 ### Other

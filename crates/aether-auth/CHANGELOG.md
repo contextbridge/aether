@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.24](https://github.com/contextbridge/aether/compare/aether-auth-v0.1.23...aether-auth-v0.1.24) - 2027-01-02
+
+### Added
+
+- add xAI API key and Grok Build subscription support ([#821](https://github.com/contextbridge/aether/pull/821))
+
 ## [0.1.23](https://github.com/contextbridge/aether/compare/aether-auth-v0.1.22...aether-auth-v0.1.23) - 2026-12-01
 
 ### Other

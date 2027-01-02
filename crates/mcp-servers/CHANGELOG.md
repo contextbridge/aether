@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.10.1](https://github.com/contextbridge/aether/compare/aether-mcp-servers-v0.10.0...aether-mcp-servers-v0.10.1) - 2027-01-02
+
+### Other
+
+- updated the following local packages: aether-auth, aether-llm, aether-agent-core, aether-mcp-utils, aether-project
+
 ## [0.10.0](https://github.com/contextbridge/aether/compare/aether-mcp-servers-v0.9.20...aether-mcp-servers-v0.10.0) - 2027-01-01
 
 ### Other

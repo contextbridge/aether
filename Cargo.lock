@@ -39,7 +39,7 @@ dependencies = [
 
 [[package]]
 name = "aether-agent-cli"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "aether-agent-cli",
  "aether-agent-core",
@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "aether-agent-core"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "aether-agent-core",
  "aether-auth",
@@ -116,7 +116,7 @@ dependencies = [
 
 [[package]]
 name = "aether-auth"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "aether-utils",
  "age",
@@ -150,7 +150,7 @@ dependencies = [
 
 [[package]]
 name = "aether-evals"
-version = "0.6.21"
+version = "0.6.22"
 dependencies = [
  "aether-agent-core",
  "aether-llm",
@@ -169,7 +169,7 @@ dependencies = [
 
 [[package]]
 name = "aether-llm"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "aether-auth",
  "aether-doctest",
@@ -205,7 +205,7 @@ dependencies = [
 
 [[package]]
 name = "aether-llm-codegen"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "foxfire-acp",
  "prettyplease",
@@ -220,7 +220,7 @@ dependencies = [
 
 [[package]]
 name = "aether-mcp-servers"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "aether-agent-core",
  "aether-auth",
@@ -255,7 +255,7 @@ dependencies = [
 
 [[package]]
 name = "aether-mcp-utils"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "aether-auth",
  "agent-client-protocol",
@@ -282,7 +282,7 @@ dependencies = [
 
 [[package]]
 name = "aether-project"
-version = "0.6.21"
+version = "0.6.22"
 dependencies = [
  "aether-agent-core",
  "aether-doctest",
@@ -300,7 +300,7 @@ dependencies = [
 
 [[package]]
 name = "aether-schemas"
-version = "0.3.25"
+version = "0.3.26"
 dependencies = [
  "aether-agent-cli",
  "aether-agent-core",
@@ -322,7 +322,7 @@ dependencies = [
 
 [[package]]
 name = "aether-sessions"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "aether-agent-core",
  "aether-llm",
@@ -343,7 +343,7 @@ dependencies = [
 
 [[package]]
 name = "aether-telemetry"
-version = "0.3.41"
+version = "0.3.42"
 dependencies = [
  "aether-agent-core",
  "aether-llm",

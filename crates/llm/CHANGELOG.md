@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.11.1](https://github.com/contextbridge/aether/compare/aether-llm-v0.11.0...aether-llm-v0.11.1) - 2027-01-02
+
+### Added
+
+- add xAI API key and Grok Build subscription support ([#821](https://github.com/contextbridge/aether/pull/821))
+
 ## [0.11.0](https://github.com/contextbridge/aether/compare/aether-llm-v0.10.17...aether-llm-v0.11.0) - 2027-01-01
 
 ### Other
