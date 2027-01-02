@@ -7,7 +7,7 @@ use crate::runtime::RuntimeBuilder;
 use crate::settings_args::SettingsSourceArgs;
 use crate::workspace::WorkspaceManager;
 use crate::workspace::testing::StdCopyCloner;
-use aether_auth::OAuthCredentialStorage;
+use aether_auth::{OAuthCredential, OAuthCredentialStorage};
 use aether_core::core::SubAgentSession;
 use aether_core::events::{
     AgentEvent, Command, ContextEvent, StreamState, SubAgentProgressPayload, TurnOutcome, UserCommand,
@@ -774,10 +774,13 @@ struct FakeProviderLogin;
 
 #[async_trait::async_trait]
 impl super::state::ProviderLogin for FakeProviderLogin {
-    async fn login(&self, store: &dyn OAuthCredentialStorage) -> Result<(), llm::LlmError> {
-        store
-            .save("codex", serde_json::json!({"access_token": "fake-access", "refresh_token": "fake-refresh"}))
-            .await?;
+    async fn login(
+        &self,
+        provider: llm::catalog::Provider,
+        store: &dyn OAuthCredentialStorage,
+    ) -> Result<(), llm::LlmError> {
+        let id = provider.oauth_provider_id().expect("OAuth provider");
+        store.save_credential(id, OAuthCredential::new("fake-client", "fake-access")).await?;
         Ok(())
     }
 }

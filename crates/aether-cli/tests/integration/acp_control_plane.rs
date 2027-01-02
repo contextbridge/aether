@@ -41,9 +41,24 @@ async fn login_and_logout_publish_credential_and_config_state() {
         let session = harness.switching().start().await;
         harness.oauth_store.save("unrelated-provider", json!({"token": "preserved"})).await.unwrap();
         assert!(!harness.oauth_store.contains("codex"));
-        let codex = codex_label(&harness.initialize_response);
+        let codex = login_label(&harness.initialize_response, "codex");
+        let grok = login_label(&harness.initialize_response, "grok-build");
+        assert_ne!(codex, grok);
+        assert!(!harness.initialize_response.auth_methods.iter().any(|m| m.method_id().0.as_ref() == "xai"));
+        assert!(harness.client_cx.send_request(acp::LoginAuthRequest::new("xai")).block_task().await.is_err());
+        assert!(!harness.oauth_store.contains("xai"));
+        assert!(!harness.oauth_store.contains("grok-build"));
         let status = harness.client_cx.send_request(acp::AuthStatusRequest::new()).block_task().await.unwrap();
+        assert!(!signed_in(&status.accounts, &grok));
         assert!(!signed_in(&status.accounts, &codex));
+
+        harness.client_cx.send_request(acp::LoginAuthRequest::new("grok-build")).block_task().await.unwrap();
+        assert!(harness.oauth_store.contains("grok-build"));
+        assert!(!harness.oauth_store.contains("codex"));
+        let update = harness.peer.next_auth_status_update().await;
+        assert!(signed_in(&update.accounts, &grok));
+        assert!(!signed_in(&update.accounts, &codex));
+        let grok_config = next_config(&mut harness, session.session_id()).await;
 
         harness.client_cx.send_request(acp::LoginAuthRequest::new("codex")).block_task().await.unwrap();
         assert!(harness.oauth_store.contains("codex"));
@@ -52,13 +67,19 @@ async fn login_and_logout_publish_credential_and_config_state() {
         assert!(signed_in(&update.accounts, &codex));
         let status = harness.client_cx.send_request(acp::AuthStatusRequest::new()).block_task().await.unwrap();
         assert!(signed_in(&status.accounts, &codex));
+        assert!(signed_in(&status.accounts, &grok));
         let logged_in = next_config(&mut harness, session.session_id()).await;
 
         harness.client_cx.send_request(acp::LogoutAuthRequest::new()).block_task().await.unwrap();
         assert!(harness.oauth_store.load("codex").await.unwrap().is_none());
         assert!(harness.oauth_store.contains("unrelated-provider"));
-        assert!(!signed_in(&harness.peer.next_auth_status_update().await.accounts, &codex));
+        assert!(!harness.oauth_store.contains("grok-build"));
+        let update = harness.peer.next_auth_status_update().await;
+        assert!(!signed_in(&update.accounts, &codex));
+        assert!(!signed_in(&update.accounts, &grok));
         let logged_out = next_config(&mut harness, session.session_id()).await;
+        assert_ne!(grok_config, logged_out);
+        assert_ne!(grok_config, logged_in);
         assert_ne!(logged_in, logged_out, "credential state changes the model login hints");
         let wire = serde_json::to_value(logged_out).unwrap();
         assert!(wire.to_string().contains("Needs login"));
@@ -201,9 +222,11 @@ async fn media_requires_support_from_every_selected_model() {
     .await;
 }
 
-fn codex_label(initialize: &acp::InitializeResponse) -> String {
-    let codex = initialize.auth_methods.iter().find(|method| method.method_id().0.as_ref() == "codex");
-    codex.expect("aether offers a codex login").name().to_owned()
+fn login_label(initialize: &acp::InitializeResponse, id: &str) -> String {
+    let mut methods = initialize.auth_methods.iter().filter(|method| method.method_id().0.as_ref() == id);
+    let label = methods.next().expect("expected login method").name().to_owned();
+    assert!(methods.next().is_none(), "duplicate login method: {id}");
+    label
 }
 
 fn signed_in(accounts: &[acp::AuthAccount], label: &str) -> bool {

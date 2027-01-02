@@ -17,7 +17,7 @@ use foxfire_acp::aether::{
     WorkspaceMoveResponse,
 };
 use llm::ContentBlock;
-use llm::catalog::{LlmModel, ModelSpec};
+use llm::catalog::{LlmModel, ModelSpec, Provider};
 use mcp_utils::model::{ElicitationCapability, FormElicitationCapability, UrlElicitationCapability};
 use std::collections::HashSet;
 use std::path::Path;
@@ -36,7 +36,7 @@ use aether_sessions::{SessionStore, SessionStoreError};
 
 #[async_trait::async_trait]
 pub(crate) trait ProviderLogin: Send + Sync {
-    async fn login(&self, store: &dyn OAuthCredentialStorage) -> Result<(), llm::LlmError>;
+    async fn login(&self, provider: Provider, store: &dyn OAuthCredentialStorage) -> Result<(), llm::LlmError>;
 }
 
 pub(crate) struct AcpState {
@@ -64,7 +64,7 @@ impl AcpState {
     }
 
     pub(crate) fn new(config: AcpStateConfig) -> Self {
-        Self::with_login(config, Arc::new(CodexLogin))
+        Self::with_login(config, Arc::new(OAuthLogin))
     }
 
     pub(crate) fn with_login(config: AcpStateConfig, login: Arc<dyn ProviderLogin>) -> Self {
@@ -132,16 +132,17 @@ impl AcpState {
     ) -> Result<LoginAuthResponse, Error> {
         info!("Received login request: {:?}", args);
         let method_id = args.method_id.0.as_ref();
-        match method_id {
-            "codex" => {
-                self.login.login(self.factory.oauth_credential_store.as_ref()).await.map_err(|e| {
-                    error!("OAuth flow failed for {method_id}: {e}");
-                    Error::internal_error()
-                })?;
-                self.factory.forget_cached_credentials().await;
-            }
-            _ => return Err(Error::invalid_params()),
-        }
+        let provider = self
+            .auth_providers
+            .iter()
+            .find(|model| model.oauth_provider_id() == Some(method_id))
+            .map(|model| model.provider_enum())
+            .ok_or_else(Error::invalid_params)?;
+        self.login.login(provider, self.factory.oauth_credential_store.as_ref()).await.map_err(|e| {
+            error!("OAuth flow failed for {method_id}: {e}");
+            Error::internal_error()
+        })?;
+        self.factory.forget_cached_credentials().await;
         self.broadcast_auth_state(cx).await;
         Ok(LoginAuthResponse::new())
     }
@@ -162,13 +163,15 @@ impl AcpState {
         _req: LogoutAuthRequest,
         cx: &ConnectionTo<Client>,
     ) -> Result<LogoutAuthResponse, Error> {
-        self.factory
-            .oauth_credential_store
-            .delete("codex")
-            .await
-            .map_err(|e| Error::internal_error().data(e.to_string()))?;
+        let mut result = Ok(());
+        for id in Provider::ALL.iter().filter_map(|provider| provider.oauth_provider_id()) {
+            if let Err(e) = self.factory.oauth_credential_store.delete(id).await {
+                result = Err(Error::internal_error().data(e.to_string()));
+            }
+        }
         self.factory.forget_cached_credentials().await;
         self.broadcast_auth_state(cx).await;
+        result?;
         Ok(LogoutAuthResponse::new())
     }
 
@@ -400,12 +403,12 @@ pub(crate) fn validate_prompt_support(model_value: &str, content: &[ContentBlock
     if supported { Ok(()) } else { Err(Error::invalid_params()) }
 }
 
-struct CodexLogin;
+struct OAuthLogin;
 
 #[async_trait::async_trait]
-impl ProviderLogin for CodexLogin {
-    async fn login(&self, store: &dyn OAuthCredentialStorage) -> Result<(), llm::LlmError> {
-        llm::perform_codex_oauth_flow(store).await
+impl ProviderLogin for OAuthLogin {
+    async fn login(&self, provider: Provider, store: &dyn OAuthCredentialStorage) -> Result<(), llm::LlmError> {
+        llm::login(provider, store).await
     }
 }
 
