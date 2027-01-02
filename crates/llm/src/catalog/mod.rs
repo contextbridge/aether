@@ -405,6 +405,25 @@ mod tests {
     }
 
     #[test]
+    fn grok_catalog_metadata_distinguishes_api_and_subscription() {
+        let api: LlmModel = "xai:grok-4.7".parse().unwrap();
+        let build: LlmModel = "grok-build:grok-4.7".parse().unwrap();
+        assert_eq!(api.provider_enum(), Provider::XAi);
+        assert_eq!(api.provider_display_name(), "xAI");
+        assert_eq!(api.required_env_var(), Some("XAI_API_KEY"));
+        assert_eq!(api.oauth_provider_id(), None);
+        assert!(api.pricing().is_some());
+        assert_eq!(build.provider_enum(), Provider::GrokBuild);
+        assert_eq!(build.provider_display_name(), "Grok Build");
+        assert_eq!(build.required_env_var(), None);
+        assert_eq!(build.oauth_provider_id(), Some("grok-build"));
+        assert_eq!(build.pricing(), None);
+        assert_eq!(api.context_window(), build.context_window());
+        assert_eq!(api.effective_reasoning_levels(), build.effective_reasoning_levels());
+        assert_eq!(api.supports_image(), build.supports_image());
+    }
+
+    #[test]
     fn codex_gpt56_subscription_models_have_expected_metadata() {
         let expected_levels = &[
             ReasoningEffort::Low,
@@ -499,7 +518,7 @@ mod tests {
     }
 
     #[test]
-    fn oauth_provider_id_is_codex_only_for_codex_provider() {
+    fn oauth_provider_id_distinguishes_codex_from_non_oauth_providers() {
         let codex: LlmModel = "codex:gpt-5.5".parse().unwrap();
         assert_eq!(codex.oauth_provider_id(), Some("codex"));
 

@@ -347,6 +347,18 @@ const PROVIDERS: &[ProviderConfig] = &[
     },
     ProviderConfig::standard("openai", "Openai", "openai", "OpenAI", Some("OPENAI_API_KEY")),
     ProviderConfig::standard("openrouter", "OpenRouter", "openrouter", "OpenRouter", Some("OPENROUTER_API_KEY")),
+    ProviderConfig {
+        reasoning_off: ReasoningOff::Effort,
+        ..ProviderConfig::standard("xai", "XAi", "xai", "xAI", Some("XAI_API_KEY"))
+    },
+    ProviderConfig {
+        source_dev_id: Some("xai"),
+        genai_provider_name: "xai",
+        oauth_provider_id: Some("grok-build"),
+        reasoning_off: ReasoningOff::Effort,
+        per_token_pricing: false,
+        ..ProviderConfig::standard("grok-build", "GrokBuild", "grok-build", "Grok Build", None)
+    },
     ProviderConfig::standard("xiaomi", "Xiaomi", "xiaomi", "Xiaomi", Some("XIAOMI_API_KEY")),
     ProviderConfig {
         extra_source_ids: &["zai-coding-plan"],
