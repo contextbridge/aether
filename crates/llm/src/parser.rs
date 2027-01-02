@@ -2,8 +2,6 @@ use crate::Result;
 use crate::catalog::LlmModel;
 #[cfg(feature = "bedrock")]
 use crate::providers::bedrock::BedrockProvider;
-#[cfg(feature = "codex")]
-use crate::providers::codex::CodexProvider;
 use crate::providers::generic::{self, GenericProvider};
 #[cfg(feature = "vertex")]
 use crate::providers::vertex::VertexProvider;
@@ -11,6 +9,8 @@ use crate::{
     LlmError, ProviderConnectionConfig, ProviderConnectionOverrides, StreamingModelProvider,
     alloyed::AlloyedModelProvider,
 };
+#[cfg(any(feature = "codex", feature = "grok"))]
+use aether_auth::{OAuthCredentialStorage, OAuthSession};
 use futures::future::BoxFuture;
 use std::collections::{HashMap, HashSet};
 use std::future::{Future, ready};
@@ -20,12 +20,18 @@ use tokio::sync::OnceCell;
 #[doc = include_str!("docs/parser.md")]
 pub struct ModelProviderParser {
     factories: HashMap<String, CreateProviderFn>,
+    #[cfg(any(feature = "codex", feature = "grok"))]
+    sessions: Vec<Arc<OAuthSession>>,
 }
 
 impl Default for ModelProviderParser {
     /// Create a parser with all built-in providers registered
     fn default() -> Self {
-        let mut parser = Self { factories: HashMap::new() };
+        let mut parser = Self {
+            factories: HashMap::new(),
+            #[cfg(any(feature = "codex", feature = "grok"))]
+            sessions: Vec::new(),
+        };
 
         for config in generic::BUILT_INS {
             parser = parser.with_generic_provider(config);
@@ -50,13 +56,27 @@ impl Default for ModelProviderParser {
 }
 
 impl ModelProviderParser {
-    #[cfg(feature = "codex")]
-    pub fn with_codex_provider(self, codex: CodexProvider) -> Self {
-        self.register_sync(
-            "codex",
-            move |connection| Ok(codex.clone().with_connection(connection)),
-            CodexProvider::with_model,
-        )
+    #[cfg(any(feature = "codex", feature = "grok"))]
+    pub fn with_oauth_store(mut self, store: &Arc<dyn OAuthCredentialStorage>) -> Self {
+        self.sessions.clear();
+        for &config in generic::SUBSCRIPTIONS {
+            let key = config.provider.oauth_provider_id().expect("subscription requires an OAuth ID");
+            let session = Arc::new(OAuthSession::new(Arc::clone(store), key));
+            self.sessions.push(Arc::clone(&session));
+            self = self.register_sync(
+                config.provider.parser_name(),
+                move |connection| GenericProvider::with_oauth(config, connection, Arc::clone(&session)),
+                GenericProvider::with_model,
+            );
+        }
+        self
+    }
+
+    #[cfg(any(feature = "codex", feature = "grok"))]
+    pub async fn forget_cached_credentials(&self) {
+        for session in &self.sessions {
+            session.clear().await;
+        }
     }
 
     pub fn with_generic_provider(self, config: &'static generic::ProviderConfig) -> Self {

@@ -1,7 +1,6 @@
 use crate::core::{AgentRegistry, SubAgentSessions};
 use crate::events::{AgentObserver, DynObserverFactory, TraceContext};
 use aether_auth::{OAuthCredentialStorage, SigV4Signers};
-use llm::CodexProvider;
 use llm::parser::ModelProviderParser;
 use std::sync::Arc;
 
@@ -11,7 +10,6 @@ use std::sync::Arc;
 #[derive(Clone, Default)]
 pub struct AgentDeps {
     oauth_credential_store: Option<Arc<dyn OAuthCredentialStorage>>,
-    codex: Option<CodexProvider>,
     model_providers: Arc<ModelProviderParser>,
     pub sigv4_signers: SigV4Signers,
     pub observer_factory: Option<DynObserverFactory>,
@@ -29,11 +27,10 @@ impl AgentDeps {
         oauth_credential_store: Arc<dyn OAuthCredentialStorage>,
         observer_factory: Option<DynObserverFactory>,
     ) -> Self {
-        let codex = CodexProvider::new(Arc::clone(&oauth_credential_store));
+        let parser = ModelProviderParser::default().with_oauth_store(&oauth_credential_store);
         Self {
             oauth_credential_store: Some(oauth_credential_store),
-            model_providers: Arc::new(ModelProviderParser::default().with_codex_provider(codex.clone())),
-            codex: Some(codex),
+            model_providers: Arc::new(parser),
             observer_factory,
             ..Self::default()
         }
@@ -69,9 +66,7 @@ impl AgentDeps {
     }
 
     pub async fn forget_cached_credentials(&self) {
-        if let Some(codex) = &self.codex {
-            codex.forget_cached_token().await;
-        }
+        self.model_providers.forget_cached_credentials().await;
     }
 
     /// A fresh observer isolated to one agent, if a factory is configured.

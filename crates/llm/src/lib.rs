@@ -42,5 +42,5 @@ pub use usage::{
     Tokens, UsageCost, UsageSource, Usd,
 };
 
-#[cfg(feature = "codex")]
-pub use providers::codex::{CodexProvider, perform_codex_oauth_flow};
+#[cfg(any(feature = "codex", feature = "grok"))]
+pub use providers::oauth::login;

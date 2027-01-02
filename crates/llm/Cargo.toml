@@ -35,7 +35,9 @@ bedrock = [
     "dep:aws-smithy-types",
     "dep:base64",
 ]
-codex = ["dep:aether-auth", "dep:oauth2", "dep:base64", "dep:url"]
+oauth = ["codex", "grok"]
+codex = ["dep:aether-auth", "dep:oauth2", "dep:base64"]
+grok = ["dep:aether-auth", "dep:oauth2", "dep:base64"]
 
 [dependencies]
 google-cloud-auth = { workspace = true, optional = true }
@@ -66,10 +68,8 @@ tracing = { workspace = true }
 foxfire-acp.workspace = true
 utils = { package = "aether-utils", path = "../utils", version = "0.4.1" }
 
-# Codex deps
 aether-auth = { path = "../aether-auth", version = "0.1.23", optional = true }
 oauth2 = { workspace = true, optional = true }
-url = { workspace = true, optional = true }
 
 [build-dependencies]
 llm-codegen = { package = "aether-llm-codegen", path = "../llm-codegen", version = "0.4.0" }

@@ -1,9 +1,13 @@
 #![doc = include_str!(concat!(env!("OUT_DIR"), "/docs/generic.md"))]
 
+#[cfg(any(feature = "codex", feature = "grok"))]
+use aether_auth::OAuthSession;
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue};
 use serde::Serialize;
 use std::borrow::Cow;
-use std::future::{Future, ready};
+use std::future::Future;
+#[cfg(any(feature = "codex", feature = "grok"))]
+use std::sync::Arc;
 use std::time::Duration;
 use utils::variables::Vars;
 
@@ -59,6 +63,34 @@ pub const OPENAI: ProviderConfig = ProviderConfig {
     default_model: "gpt-4.1",
     api: Api::Responses(ResponsesRequestPolicy::OPENAI, ResponsesTransport::WebSocket),
 };
+
+pub const XAI: ProviderConfig = ProviderConfig {
+    provider: Provider::XAi,
+    api_base: Some("https://api.grok.com/v1"),
+    api_base_env: None,
+    default_model: "grok-4.7",
+    api: Api::Responses(ResponsesRequestPolicy::XAI, ResponsesTransport::Http),
+};
+
+#[cfg(feature = "grok")]
+pub(crate) const GROK_BUILD: ProviderConfig = ProviderConfig { provider: Provider::GrokBuild, ..XAI };
+
+#[cfg(feature = "codex")]
+pub(crate) const CODEX: ProviderConfig = ProviderConfig {
+    provider: Provider::Codex,
+    api_base: Some("https://chatgpt.com/backend-api/codex"),
+    api_base_env: None,
+    default_model: "gpt-5.5",
+    api: Api::Responses(ResponsesRequestPolicy::CODEX, ResponsesTransport::WebSocket),
+};
+
+#[cfg(any(feature = "codex", feature = "grok"))]
+pub(crate) const SUBSCRIPTIONS: &[&ProviderConfig] = &[
+    #[cfg(feature = "codex")]
+    &CODEX,
+    #[cfg(feature = "grok")]
+    &GROK_BUILD,
+];
 
 pub const XIAOMI: ProviderConfig = ProviderConfig {
     provider: Provider::Xiaomi,
@@ -168,6 +200,7 @@ const COMPATIBLE_CHAT: ChatRequestPolicy =
 pub(crate) const BUILT_INS: &[&ProviderConfig] = &[
     &ANTHROPIC,
     &OPENAI,
+    &XAI,
     &XIAOMI,
     &DEEPSEEK,
     &MOONSHOT,
@@ -189,10 +222,17 @@ pub struct GenericProvider {
     http: reqwest::Client,
     responses: ResponsesClient,
     api_base: String,
-    headers: HeaderMap,
+    auth: ProviderAuth,
     model: String,
     request_model: Option<String>,
     idle_timeout: Duration,
+}
+
+#[derive(Clone)]
+enum ProviderAuth {
+    Static(HeaderMap),
+    #[cfg(any(feature = "codex", feature = "grok"))]
+    OAuth(Arc<OAuthSession>),
 }
 
 impl GenericProvider {
@@ -263,11 +303,22 @@ impl GenericProvider {
             responses: ResponsesClient::new(http.clone(), &api_base, transport, connection.idle_timeout),
             http,
             api_base,
-            headers: api_headers(&config.api, api_key, connection.auth_mode)?,
+            auth: ProviderAuth::Static(api_headers(&config.api, api_key, connection.auth_mode)?),
             model: config.default_model.to_string(),
             request_model: connection.request_model,
             idle_timeout: connection.idle_timeout,
         })
+    }
+
+    #[cfg(any(feature = "codex", feature = "grok"))]
+    pub(crate) fn with_oauth(
+        config: &'static ProviderConfig,
+        connection: ProviderConnectionConfig,
+        session: Arc<OAuthSession>,
+    ) -> Result<Self> {
+        let mut provider = Self::new_with_connection("", config, connection)?;
+        provider.auth = ProviderAuth::OAuth(session);
+        Ok(provider)
     }
 
     pub fn with_model(mut self, model: &str) -> Self {
@@ -287,7 +338,12 @@ impl StreamingModelProvider for GenericProvider {
             Api::Responses(policy, _) => self.stream_responses(identity.as_ref(), wire_model, context, policy),
             Api::Messages => self.stream_messages(identity.as_ref(), wire_model, context),
         });
-        stream.unwrap_or_else(error_stream)
+        let stream = stream.unwrap_or_else(error_stream);
+        #[cfg(any(feature = "codex", feature = "grok"))]
+        if let ProviderAuth::OAuth(session) = &self.auth {
+            return super::oauth::invalidate_on_auth_failure(stream, Arc::clone(session));
+        }
+        stream
     }
 
     fn display_name(&self) -> String {
@@ -307,7 +363,7 @@ impl GenericProvider {
         policy: &ChatRequestPolicy,
     ) -> Result<LlmResponseStream> {
         let request = build_chat_request(wire_model, context, policy)?;
-        let opened = self.post("chat/completions", &request, responses_code);
+        let opened = self.post("chat/completions", request, responses_code, context);
         Ok(response_stream(opened, |data, turn| decode_sse_chunk(&data, turn), self.idle_timeout))
     }
 
@@ -319,7 +375,8 @@ impl GenericProvider {
         policy: &ResponsesRequestPolicy,
     ) -> Result<LlmResponseStream> {
         let request = build_responses_request(identity, wire_model, context, policy)?;
-        Ok(self.responses.stream(ready(Ok(ResponsesCall { request, headers: self.headers.clone() }))))
+        let headers = self.headers(context);
+        Ok(self.responses.stream(async move { Ok(ResponsesCall { request, headers: headers.await? }) }))
     }
 
     fn stream_messages(
@@ -329,21 +386,46 @@ impl GenericProvider {
         context: &Context,
     ) -> Result<LlmResponseStream> {
         let request = StreamingRequest::new(wire_model, build_messages_request(identity, context)?);
-        let opened = self.post("v1/messages", &request, anthropic_code);
+        let opened = self.post("v1/messages", request, anthropic_code, context);
         Ok(response_stream(opened, decode_messages(), self.idle_timeout))
     }
 
-    fn post<T: Serialize>(
+    fn headers(&self, context: &Context) -> impl Future<Output = Result<HeaderMap>> + Send + use<> {
+        #[cfg(not(any(feature = "codex", feature = "grok")))]
+        let _ = context;
+        let auth = self.auth.clone();
+        #[cfg(any(feature = "codex", feature = "grok"))]
+        let (config, affinity) = (
+            self.config,
+            match auth {
+                ProviderAuth::OAuth(_) => context.session_affinity_key().map(str::to_owned),
+                ProviderAuth::Static(_) => None,
+            },
+        );
+        async move {
+            match auth {
+                ProviderAuth::Static(headers) => Ok(headers),
+                #[cfg(any(feature = "codex", feature = "grok"))]
+                ProviderAuth::OAuth(session) => super::oauth::headers(config, &session, affinity.as_deref()).await,
+            }
+        }
+    }
+
+    fn post<T: Serialize + Send>(
         &self,
         path: &str,
-        body: &T,
+        body: T,
         code: fn(&str) -> Option<String>,
+        context: &Context,
     ) -> impl Future<Output = Result<OpenedStream<SseData>>> + Send + use<T> {
-        post_sse(&self.http, &format!("{}/{path}", self.api_base), self.headers.clone(), body, code)
+        let headers = self.headers(context);
+        let client = self.http.clone();
+        let url = format!("{}/{path}", self.api_base);
+        async move { post_sse(&client, &url, headers.await?, &body, code).await }
     }
 }
 
-fn api_headers(api: &Api, api_key: &str, auth_mode: ProviderAuthMode) -> Result<HeaderMap> {
+pub(super) fn api_headers(api: &Api, api_key: &str, auth_mode: ProviderAuthMode) -> Result<HeaderMap> {
     let mut headers = HeaderMap::new();
     if let Api::Messages = api {
         headers.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
@@ -1199,6 +1281,31 @@ mod tests {
 
         assert_eq!(responses.len(), 1);
         assert!(matches!(responses[0], Err(LlmError::UnsupportedContent(_))), "{responses:?}");
+    }
+
+    #[tokio::test]
+    async fn xai_uses_session_affinity_and_encrypted_reasoning() {
+        let fixtures = [
+            ProviderFixture::builder(&XAI).api_key("test-key").connection(ProviderConnectionConfig::default()),
+            #[cfg(feature = "grok")]
+            ProviderFixture::builder(&GROK_BUILD).credential(aether_auth::OAuthCredential::new("client", "test-key")),
+        ];
+        let mut context = hello_context();
+        context.set_prompt_cache_key(Some("prefix".into()));
+        context.set_session_affinity_key(Some("session".into()));
+        context.set_reasoning_effort(ReasoningEffort::High);
+        for fixture in fixtures {
+            let mut fixture = fixture.build().await;
+            let (captured, responses) = fixture.run(&context).await;
+            assert_successful_stream(&responses);
+            assert_eq!(captured.path, "/responses");
+            assert_eq!(captured.headers[AUTHORIZATION], "Bearer test-key");
+            assert_eq!(captured.body["model"], "grok-4.7");
+            assert_eq!(captured.body["store"], false);
+            assert_eq!(captured.body["reasoning"]["effort"], "high");
+            assert_eq!(captured.body["include"], json!(["reasoning.encrypted_content"]));
+            assert_eq!(captured.body["prompt_cache_key"], "session");
+        }
     }
 
     #[tokio::test]
