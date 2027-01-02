@@ -38,6 +38,8 @@ impl ResponsesRequestPolicy {
         prompt_cache_key: PromptCacheKeySource::Prefix,
     };
 
+    pub const XAI: Self = Self { prompt_cache_key: PromptCacheKeySource::SessionAffinity, ..Self::OPENAI };
+
     pub const XIAOMI: Self = Self {
         tool_schema_transform: Some(normalize_for_xiaomi),
         reasoning_format: ReasoningFormat::PlainText,

@@ -1,5 +1,4 @@
 use crate::error::OAuthError;
-use std::process::Command;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
@@ -45,23 +44,11 @@ pub async fn accept_oauth_callback(listener: &TcpListener) -> Result<String, OAu
 }
 
 /// Open a URL in the default browser.
-fn open_browser(url: &str) -> Result<(), OAuthError> {
-    #[cfg(target_os = "macos")]
-    {
-        Command::new("open").arg(url).spawn().map_err(std::io::Error::other)?;
+pub fn open_browser(url: &str) -> Result<(), OAuthError> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err(OAuthError::InvalidCallback("Expected an HTTP(S) authorization URL".into()));
     }
-
-    #[cfg(target_os = "linux")]
-    {
-        Command::new("xdg-open").arg(url).spawn().map_err(std::io::Error::other)?;
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        Command::new("cmd").args(["/C", "start", url]).spawn().map_err(std::io::Error::other)?;
-    }
-
-    Ok(())
+    open::that_detached(url).map_err(Into::into)
 }
 
 fn callback_url(request_line: &str) -> Result<String, OAuthError> {

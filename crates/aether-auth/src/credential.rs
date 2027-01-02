@@ -66,17 +66,24 @@ impl OAuthCredential {
     /// Preserves the existing refresh token if the response doesn't include a rotated one.
     /// Returns `NoCredentials` if the credential has no refresh token to exchange.
     pub async fn refresh(self, token_url: &TokenUrl) -> Result<Self, OAuthError> {
-        let old_refresh_token = self.refresh_token.clone().ok_or_else(|| {
+        self.refresh_with(token_url, &oauth_http_client()?).await
+    }
+
+    pub async fn refresh_with(
+        self,
+        token_url: &TokenUrl,
+        client: &impl for<'c> AsyncHttpClient<'c>,
+    ) -> Result<Self, OAuthError> {
+        let old_refresh_token = self.refresh_token.ok_or_else(|| {
             OAuthError::NoCredentials(
                 "OAuth credential expired and no refresh token is available. Re-run OAuth login.".to_string(),
             )
         })?;
 
         let oauth_client = BasicClient::new(ClientId::new(self.client_id.clone())).set_token_uri(token_url.clone());
-        let http_client = oauth_http_client()?;
         let token_response = oauth_client
             .exchange_refresh_token(&RefreshToken::new(old_refresh_token.clone()))
-            .request_async(&http_client)
+            .request_async(client)
             .await
             .map_err(|e| OAuthError::TokenExchange(e.to_string()))?;
 
@@ -179,6 +186,31 @@ pub(crate) async fn assert_storage_contract(store: &dyn OAuthCredentialStorage) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn standard_refresh_exchanges_the_saved_grant_and_keeps_or_rotates_it() {
+        let url = TokenUrl::new("https://issuer.test/token".into()).unwrap();
+        for rotated in [None, Some("new")] {
+            let issuer = |request: HttpRequest| {
+                assert_eq!(request.method(), http::Method::POST);
+                assert_eq!(request.uri(), "https://issuer.test/token");
+                let form: std::collections::HashMap<_, _> = url::form_urlencoded::parse(request.body()).collect();
+                assert_eq!(form["client_id"], "client");
+                assert_eq!(form["grant_type"], "refresh_token");
+                assert_eq!(form["refresh_token"], "old");
+                let mut grant = serde_json::json!({"access_token":"fresh", "token_type":"Bearer", "expires_in":3600});
+                if let Some(token) = rotated {
+                    grant["refresh_token"] = token.into();
+                }
+                std::future::ready(http::Response::builder().body(grant.to_string().into_bytes()))
+            };
+            let old = OAuthCredential::new("client", "expired").refresh_token("old");
+            let saved = old.refresh_with(&url, &issuer).await.unwrap();
+            assert_eq!(saved.access_token, "fresh");
+            assert_eq!(saved.refresh_token.as_deref(), rotated.or(Some("old")));
+            assert!(!saved.needs_refresh());
+        }
+    }
 
     #[test]
     fn needs_refresh_is_false_when_no_expiry() {

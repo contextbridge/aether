@@ -4,6 +4,31 @@ use serde_json::json;
 use tempfile::NamedTempFile;
 
 #[test]
+fn grok_catalogs_share_tool_models_and_source_metadata() {
+    let mut data = Catalog::new();
+    data.models(
+        "xai",
+        [
+            Model::new("grok-reasoning").context_window(123_000).efforts(&["high"]),
+            Model::new("grok-test").pricing(json!({"input": 1, "output": 2})),
+            Model::new("grok-image").tools(false),
+            Model::new("grok-test-latest"),
+        ],
+    );
+    let output = data.generate().unwrap();
+    for (provider, catalog) in [("xai", "XAiModel"), ("grok-build", "GrokBuildModel")] {
+        let docs = &output.provider_docs[provider];
+        assert_eq!(docs.matches("| `grok-reasoning` |").count(), 1);
+        assert!(docs.contains("`123k`"));
+        assert_eq!(reasoning_levels(&output, catalog, "grok-reasoning"), ["High"]);
+        assert!(!docs.contains("grok-image"));
+        assert!(!docs.contains("grok-test-latest"));
+        let entry = catalog_entry(&output, catalog, "grok-test");
+        assert_eq!(entry.contains("pricing: None"), provider == "grok-build");
+    }
+}
+
+#[test]
 fn vertex_lists_only_native_gemini_four_models() {
     let mut data = Catalog::new();
     data.models("google-vertex", [Model::new("gemini-4-neon"), Model::new("gemini-2.5-flash"), Model::new("partner")]);
@@ -478,6 +503,7 @@ impl Catalog {
             "moonshotai",
             "openai",
             "openrouter",
+            "xai",
             "xiaomi",
             "zai",
             "zai-coding-plan",

@@ -36,6 +36,8 @@ pub(crate) struct ProviderFixtureBuilder {
     config: &'static ProviderConfig,
     model: Option<String>,
     api_key: String,
+    #[cfg(any(feature = "codex", feature = "grok"))]
+    credential: Option<aether_auth::OAuthCredential>,
     connection: ProviderConnectionConfig,
     response: ResponseSpec,
     sockets: SocketBehavior,
@@ -66,6 +68,8 @@ impl ProviderFixture {
             config,
             model: None,
             api_key: "key".into(),
+            #[cfg(any(feature = "codex", feature = "grok"))]
+            credential: None,
             connection: ProviderConnectionConfig { auth_mode: ProviderAuthMode::None, ..Default::default() },
             response: ResponseSpec::sse(body),
             sockets: SocketBehavior::default(),
@@ -94,6 +98,12 @@ impl ProviderFixtureBuilder {
         self
     }
 
+    #[cfg(any(feature = "codex", feature = "grok"))]
+    pub(crate) fn credential(mut self, credential: aether_auth::OAuthCredential) -> Self {
+        self.credential = Some(credential);
+        self
+    }
+
     pub(crate) fn connection(mut self, connection: ProviderConnectionConfig) -> Self {
         self.connection = connection;
         self
@@ -112,7 +122,18 @@ impl ProviderFixtureBuilder {
     pub(crate) async fn build(mut self) -> ProviderFixture {
         let server = CaptureServer::start(self.response, self.sockets).await;
         self.connection.base_url.get_or_insert_with(|| format!("{}/", server.base_url));
-        let provider = GenericProvider::new_with_connection(&self.api_key, self.config, self.connection).unwrap();
+        let provider = match self.config.provider.oauth_provider_id() {
+            #[cfg(any(feature = "codex", feature = "grok"))]
+            Some(id) => {
+                use aether_auth::{MemoryCredentialStore, OAuthSession};
+                let store =
+                    MemoryCredentialStore::new().with_credential(id, self.credential.expect("subscription credential"));
+                let session = OAuthSession::new(Arc::new(store), id, self.config.provider.display_name());
+                GenericProvider::with_oauth(self.config, self.connection, Arc::new(session))
+            }
+            _ => GenericProvider::new_with_connection(&self.api_key, self.config, self.connection),
+        }
+        .unwrap();
         let provider = match self.model {
             Some(model) => provider.with_model(&model),
             None => provider,
@@ -195,7 +216,7 @@ pub(crate) struct CapturedRequest {
 }
 
 impl CaptureServer {
-    #[cfg(any(feature = "bedrock", feature = "codex"))]
+    #[cfg(any(feature = "bedrock", feature = "codex", feature = "grok"))]
     pub(crate) async fn start_responses() -> Self {
         Self::start_with_response(RESPONSES_FIXTURE).await
     }

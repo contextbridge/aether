@@ -1,7 +1,7 @@
 use llm::ReasoningEffort;
 use llm::catalog::{
-    AnthropicModel, BedrockFoundationModel, BedrockModel, CodexModel, LlmModel, OpenRouterModel, OpenaiModel, Provider,
-    ZAiModel,
+    AnthropicModel, BedrockFoundationModel, BedrockModel, CodexModel, GrokBuildModel, LlmModel, OpenRouterModel,
+    OpenaiModel, Provider, XAiModel, ZAiModel,
 };
 
 use super::build_settings::ModelChoice;
@@ -16,6 +16,8 @@ pub(super) fn recommended_for_provider(provider: Provider) -> Option<[ModelChoic
         Provider::Codex => {
             [choice(CodexModel::Gpt55, Xhigh), choice(CodexModel::Gpt55, Medium), choice(CodexModel::Gpt6Luna, High)]
         }
+        Provider::GrokBuild => [High, Medium, Medium].map(|effort| choice(GrokBuildModel::Grok47, effort)),
+        Provider::XAi => [High, Medium, Medium].map(|effort| choice(XAiModel::Grok47, effort)),
         Provider::Openai => {
             [choice(OpenaiModel::Gpt55, High), choice(OpenaiModel::Gpt55, Medium), choice(OpenaiModel::Gpt54Mini, High)]
         }

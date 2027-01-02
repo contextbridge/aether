@@ -3,13 +3,13 @@
 pub(crate) mod anthropic;
 #[cfg(feature = "bedrock")]
 pub mod bedrock;
-#[cfg(feature = "codex")]
-pub mod codex;
 #[cfg(test)]
 mod fixture_tests;
 pub mod generic;
 pub(crate) mod http;
 pub mod local;
+#[cfg(any(feature = "codex", feature = "grok"))]
+pub mod oauth;
 pub(crate) mod openai;
 pub(crate) mod response_stream;
 #[cfg(test)]

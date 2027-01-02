@@ -1,6 +1,6 @@
 use std::path::Path;
 
-const OWN_MODULE_PROVIDERS: [&str; 3] = ["codex", "amazon-bedrock", "google-vertex"];
+const OWN_MODULE_PROVIDERS: [&str; 2] = ["amazon-bedrock", "google-vertex"];
 
 fn main() {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));

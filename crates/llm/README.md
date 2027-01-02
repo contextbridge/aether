@@ -219,8 +219,9 @@ Key entry points:
 | Feature | Description |
 |---------|-------------|
 | `bedrock` | AWS Bedrock provider support |
-| `oauth` | OAuth authentication (used by Codex provider) |
-| `codex` | `OpenAI` Codex provider (implies `oauth`) |
+| `oauth` | Enable both subscription providers |
+| `codex` | `OpenAI` Codex subscription |
+| `grok` | Grok Build subscription (xAI API keys need no feature) |
 
 ## License
 

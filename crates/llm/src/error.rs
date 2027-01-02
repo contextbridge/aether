@@ -230,7 +230,7 @@ impl From<reqwest::header::InvalidHeaderValue> for LlmError {
     }
 }
 
-#[cfg(feature = "codex")]
+#[cfg(any(feature = "codex", feature = "grok"))]
 impl From<aether_auth::OAuthError> for LlmError {
     fn from(error: aether_auth::OAuthError) -> Self {
         LlmError::OAuthError(error.to_string())

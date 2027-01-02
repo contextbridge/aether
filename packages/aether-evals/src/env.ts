@@ -33,11 +33,13 @@ const PROVIDER_ENV_VARS: Record<string, string[]> = {
   deepseek: ["DEEPSEEK_API_KEY"],
   fireworks: ["FIREWORKS_API_KEY"],
   gemini: ["GEMINI_API_KEY"],
+  "grok-build": [],
   llamacpp: ["LLAMA_CPP_HOST"],
   moonshot: ["MOONSHOT_API_KEY"],
   ollama: ["OLLAMA_HOST"],
   openai: ["OPENAI_API_KEY"],
   openrouter: ["OPENROUTER_API_KEY"],
+  xai: ["XAI_API_KEY"],
   xiaomi: ["XIAOMI_API_KEY"],
   zai: ["ZAI_API_KEY"],
 };

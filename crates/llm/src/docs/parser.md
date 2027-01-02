@@ -9,7 +9,7 @@ This is the primary entry point for creating providers from user-supplied model 
 
 # Built-in providers
 
-[`Default::default()`](ModelProviderParser::default) registers all built-in providers: `anthropic`, `openai`, `openrouter`, `gemini`, `ollama`, `llamacpp`, `deepseek`, `moonshot`, `xiaomi`, `zai`, and (with feature flags) `bedrock`, `codex` and `vertex`.
+[`Default::default()`](ModelProviderParser::default) registers all built-in providers: `anthropic`, `openai`, `openrouter`, `gemini`, `ollama`, `llamacpp`, `deepseek`, `moonshot`, `xai`, `xiaomi`, `zai`, and (with feature flags) `bedrock` and `vertex`. Call `with_oauth_store` to register `codex` and `grok-build` when their features are enabled.
 
 # Custom providers
 

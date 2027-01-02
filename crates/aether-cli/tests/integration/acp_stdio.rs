@@ -182,6 +182,18 @@ fn session_filters_catalog_models_and_offers_configured_compatible_models() -> T
 }
 
 #[test]
+fn xai_api_key_is_an_account_not_a_subscription_login() -> TestResult {
+    let home = tempfile::tempdir()?;
+    let mut agent = acp_builder(home.path()).env("XAI_API_KEY", "test-key").spawn()?;
+    let init: agent_client_protocol::v2::schema::InitializeResponse = serde_json::from_value(agent.initialize()?)?;
+    assert!(!init.auth_methods.iter().any(|method| method.method_id().0.as_ref() == "xai"));
+    let status = agent.request("auth/status", &json!({}))?;
+    assert!(status["accounts"].as_array().unwrap().iter().any(|account| account["label"] == "xAI API key"));
+    assert!(!status.to_string().contains("Grok Build"));
+    Ok(())
+}
+
+#[test]
 fn bedrock_only_allowlist_hides_other_providers_even_with_credentials() -> TestResult {
     let home = tempfile::tempdir()?;
     let mut agent = bedrock_agent(home.path()).env("ANTHROPIC_API_KEY", "test-key").spawn()?;
