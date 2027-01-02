@@ -184,7 +184,10 @@ async fn logout(
     parser: &ModelProviderParser,
     provider: &dyn StreamingModelProvider,
 ) {
-    store.delete(provider.model().unwrap().oauth_provider_id().unwrap()).await.unwrap();
+    let model = provider.model().unwrap();
+    store.delete(model.oauth_provider_id().unwrap()).await.unwrap();
     parser.forget_cached_credentials().await;
-    assert!(matches!(provider.stream_response(&hello_context()).next().await, Some(Err(LlmError::OAuthError(_)))));
+    let error = provider.stream_response(&hello_context()).next().await.unwrap().unwrap_err();
+    let expected = format!("No {} OAuth credentials found", model.provider_display_name());
+    assert!(matches!(&error, LlmError::OAuthError(message) if message.contains(&expected)), "{error}");
 }

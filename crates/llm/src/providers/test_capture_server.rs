@@ -128,7 +128,7 @@ impl ProviderFixtureBuilder {
                 use aether_auth::{MemoryCredentialStore, OAuthSession};
                 let store =
                     MemoryCredentialStore::new().with_credential(id, self.credential.expect("subscription credential"));
-                let session = OAuthSession::new(Arc::new(store), id);
+                let session = OAuthSession::new(Arc::new(store), id, self.config.provider.display_name());
                 GenericProvider::with_oauth(self.config, self.connection, Arc::new(session))
             }
             _ => GenericProvider::new_with_connection(&self.api_key, self.config, self.connection),

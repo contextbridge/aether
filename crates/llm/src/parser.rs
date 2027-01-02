@@ -61,7 +61,7 @@ impl ModelProviderParser {
         self.sessions.clear();
         for &config in generic::SUBSCRIPTIONS {
             let key = config.provider.oauth_provider_id().expect("subscription requires an OAuth ID");
-            let session = Arc::new(OAuthSession::new(Arc::clone(store), key));
+            let session = Arc::new(OAuthSession::new(Arc::clone(store), key, config.provider.display_name()));
             self.sessions.push(Arc::clone(&session));
             self = self.register_sync(
                 config.provider.parser_name(),

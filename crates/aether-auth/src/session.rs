@@ -6,12 +6,13 @@ use crate::{OAuthCredential, OAuthCredentialStorage, OAuthError};
 pub struct OAuthSession {
     store: Arc<dyn OAuthCredentialStorage>,
     key: &'static str,
+    display_name: &'static str,
     cached: Mutex<Option<OAuthCredential>>,
 }
 
 impl OAuthSession {
-    pub fn new(store: Arc<dyn OAuthCredentialStorage>, key: &'static str) -> Self {
-        Self { store, key, cached: Mutex::new(None) }
+    pub fn new(store: Arc<dyn OAuthCredentialStorage>, key: &'static str, display_name: &'static str) -> Self {
+        Self { store, key, display_name, cached: Mutex::new(None) }
     }
 
     pub async fn access_token<T>(&self, refresh: impl FnOnce(OAuthCredential) -> T) -> Result<String, OAuthError>
@@ -24,8 +25,8 @@ impl OAuthSession {
         }
         let mut credential = self.store.load_credential(self.key).await?.ok_or_else(|| {
             OAuthError::NoCredentials(format!(
-                "No OAuth credentials for {}. Select a {} model in Aether to sign in.",
-                self.key, self.key
+                "No {} OAuth credentials found. Select a {} model in Aether to sign in.",
+                self.display_name, self.key
             ))
         })?;
         if credential.needs_refresh() {
@@ -51,7 +52,7 @@ mod tests {
     async fn concurrent_requests_share_rotation_until_logout() {
         let expired = OAuthCredential::new("client", "old").refresh_token("once").expires_at(0);
         let store = Arc::new(MemoryCredentialStore::new().with_credential("provider", expired));
-        let session = OAuthSession::new(store.clone(), "provider");
+        let session = OAuthSession::new(store.clone(), "provider", "Provider");
         let grant = Mutex::new(Some("once"));
         let grant = &grant;
         let refresh = |credential: OAuthCredential| async move {
@@ -73,7 +74,7 @@ mod tests {
     async fn failed_refresh_preserves_stored_credentials() {
         let expired = OAuthCredential::new("client", "old").expires_at(0);
         let store = Arc::new(MemoryCredentialStore::new().with_credential("provider", expired.clone()));
-        let session = OAuthSession::new(store.clone(), "provider");
+        let session = OAuthSession::new(store.clone(), "provider", "Provider");
         let result = session.access_token(|_| async { Err(OAuthError::TokenExchange("invalid grant".into())) }).await;
         assert!(matches!(result, Err(OAuthError::TokenExchange(_))));
         assert_eq!(store.load_credential("provider").await.unwrap(), Some(expired));
